@@ -44,6 +44,7 @@ public class AppSettings
     public string HotkeyVolDown { get; set; } = "Ctrl+Shift+Down";
     public double Volume { get; set; } = 0.75;
     public bool IsMuted { get; set; } = false;
+    public bool QueueCleared { get; set; }
     public SavedTrackSnapshot? LastTrack { get; set; }
     public double LastPositionSeconds { get; set; } = 0;
     public int LastPlayMode { get; set; } = 0;
@@ -52,6 +53,10 @@ public class AppSettings
     // 记忆上次使用的音源账号："Netease" 或 "QQ"
     public string LastMusicSource { get; set; } = "Netease";
     public string PreferredAudioDeviceName { get; set; } = string.Empty;
+    public bool ExclusiveOutput { get; set; }
+    // Positive offsets delay the displayed cue, in deciseconds.
+    public int GlobalLyricOffsetSteps { get; set; }
+    public Dictionary<string, int> SongLyricOffsetSteps { get; set; } = [];
     public bool ShowLyricsTranslation { get; set; } = true;
     public bool ShowLyricsRomaji { get; set; } = false;
 
@@ -266,6 +271,13 @@ public static class AppSettingsService
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "CloudLitePlayer",
         "last_queue.json");
+
+    public static void ClearLastQueue()
+    {
+        try { File.Delete(LastQueuePath); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 
     public static void SaveLastQueue(string sourceName, IReadOnlyList<TrackItem> queue, long activeTrackId)
     {

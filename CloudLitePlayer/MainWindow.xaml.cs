@@ -169,7 +169,6 @@ public partial class MainWindow : Window
     private double _targetLyricOffset;
     private double _currentLyricOffset;
     private bool _isRenderHooked;
-    private DateTime _manualScrollUntil = DateTime.MinValue;
 
     private CancellationTokenSource? _toastCts;
     private CancellationTokenSource? _playTrackCts;
@@ -263,6 +262,9 @@ public partial class MainWindow : Window
 
         ApplyAntiBandingDither();
         _player.SetPreferredOutputDevice(_settings.PreferredAudioDeviceName);
+        _player.OutputChanged += OutputChanged;
+        if (_settings.ExclusiveOutput) _player.RequestExclusive(true);
+        SyncExclusiveButtons();
         UpdateDiscoverGreeting(null);
         UpdateSourceVisuals();
         UpdateLyricsTranslationVisual();
@@ -328,6 +330,8 @@ public partial class MainWindow : Window
 
         _observedNeteaseSessionRevision = _api.SessionRevision;
         _api.SessionChanged += OnNeteaseSessionChanged;
+        EnableRowOrdering(QueueListBox);
+        EnableRowOrdering(CoverQueueList);
         _player.TrackChanged += OnTrackChanged;
         _player.TrackFinished += OnTrackFinished;
         _player.PlayStateChanged += OnPlayStateChanged;
@@ -349,6 +353,7 @@ public partial class MainWindow : Window
         DpiChanged += (_, _) => RefreshCurrentMonitorHz(force: true);
         Deactivated += (_, _) => SetImmersiveCursorHidden(false);
 
+        _lyricReturnTimer.Tick += (_, _) => EndLyricBrowse(recenter: true);
         _idleHideTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromSeconds(3.5)
@@ -356,7 +361,7 @@ public partial class MainWindow : Window
         _idleHideTimer.Tick += (_, _) =>
         {
             _idleHideTimer.Stop();
-            if (_isLyricsViewOpen && !_isDraggingSlider && ShouldAutoHideImmersiveControlsNow)
+            if (_isLyricsViewOpen && !LyricTimingPopup.IsOpen && !_isDraggingSlider && ShouldAutoHideImmersiveControlsNow)
             {
                 SetImmersiveIdleState(true);
             }
@@ -1170,7 +1175,7 @@ public partial class MainWindow : Window
     /// <summary>启动时将上次听到的歌曲恢复到播控栏与播放队列（仅展示与预备，不自动出声）。</summary>
     private void RestoreLastPlayedTrack(StartupCacheData? cached)
     {
-        if (_player.CurrentTrack != null)
+        if (_settings.QueueCleared || _player.CurrentTrack != null)
             return;
 
         var lastTrack = cached?.LastPlayedTrack ?? _recentTracks.FirstOrDefault();
@@ -3723,6 +3728,8 @@ public partial class MainWindow : Window
     /// <summary>切换音源：两个音源不同时使用，切换后界面只服务于当前选中的那一个，全程平滑淡出/切换/上浮淡入。</summary>
     private async Task SwitchSourceAsync(MusicSource source)
     {
+        CreatePlaylistEditor.Visibility = Visibility.Collapsed;
+        AddToPlaylistPopup.IsOpen = false;
         if (_activeSource == source)
         {
             ShowToast(_activeSource == MusicSource.QQ ? "当前音源：QQ 音乐" : "当前音源：网易云音乐");
@@ -4949,53 +4956,6 @@ public partial class MainWindow : Window
         OpenAddToPlaylistPopup(fe, track);
     }
 
-    private void OpenAddToPlaylistPopup(FrameworkElement anchor, TrackItem track)
-    {
-        if (track.Source == MusicSource.QQ)
-        {
-            ShowToast("QQ 音乐暂不支持通过接口写入歌单");
-            return;
-        }
-
-        if (!_api.CurrentUser.IsLoggedIn)
-        {
-            ShowToast("请先扫码登录网易云后再收藏到歌单");
-            return;
-        }
-
-        _pendingAddTrack = track;
-        AddToPlaylistSongText.Text = $"{track.Name} - {track.Artists}";
-        var targets = _createdPlaylists.Where(p => p.Source == MusicSource.Netease && p.Id > 0).ToList();
-        AddToPlaylistList.ItemsSource = targets;
-        AddToPlaylistEmptyText.Visibility = targets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        AddToPlaylistPopup.PlacementTarget = anchor;
-        AddToPlaylistPopup.IsOpen = true;
-    }
-
-    private async void AddToPlaylistTarget_Click(object sender, RoutedEventArgs e)
-    {
-        AddToPlaylistPopup.IsOpen = false;
-        if (sender is not FrameworkElement fe || fe.Tag is not PlaylistItem playlist || _pendingAddTrack == null)
-            return;
-
-        var track = _pendingAddTrack;
-        var (ok, alreadyExists) = await _api.AddTrackToPlaylistAsync(playlist.Id, track.Id);
-        if (ok)
-        {
-            playlist.TrackCount++;
-            _playlistMemoryCache.Remove($"pl_{playlist.Id}");
-            ShowToast($"已收藏《{track.Name}》到「{playlist.Name}」");
-        }
-        else if (alreadyExists)
-        {
-            ShowToast($"《{track.Name}》已在「{playlist.Name}」中");
-        }
-        else
-        {
-            ShowToast("收藏到歌单失败，请稍后重试");
-        }
-    }
-
     private void LocateCurrentTrackBtn_Click(object sender, RoutedEventArgs e)
     {
         var current = _player.CurrentTrack;
@@ -5331,6 +5291,7 @@ public partial class MainWindow : Window
 
     private void OnPlaybackOrderChanged()
     {
+        RefreshCoverQueue(queueChanged: true);
         ++_prefetchRevision;
         _prefetchedUrl = null;
         _audioPrefetchCts?.Cancel();
@@ -5487,7 +5448,13 @@ public partial class MainWindow : Window
             _lastSavedQueueKey = key;
             var snapshot = q.ToList();
             string srcName = _queueSourceName;
-            _ = Task.Run(() => AppSettingsService.SaveLastQueue(srcName, snapshot, activeTrackId));
+            int revision = Interlocked.Increment(ref _queueWriteRevision);
+            _ = Task.Run(() =>
+            {
+                lock (_queueWriteLock)
+                    if (revision == Volatile.Read(ref _queueWriteRevision))
+                        AppSettingsService.SaveLastQueue(srcName, snapshot, activeTrackId);
+            });
         }
         catch { }
     }
@@ -6078,6 +6045,7 @@ public partial class MainWindow : Window
 
     private async Task LoadArtworkAndAmbientAsync(TrackItem track, CancellationToken ct)
     {
+        int queueGeneration = _queueResetGeneration;
         // Fast path 1: 0ms switch if 800px HD cover is already in RAM
         var bmp = _imageCache.TryGetCached(track.CoverUrl, 800);
         if (bmp == null)
@@ -6094,7 +6062,7 @@ public partial class MainWindow : Window
             }
             bmp = await _imageCache.GetImageAsync(track.CoverUrl, 800, ct);
         }
-        if (ct.IsCancellationRequested || bmp == null)
+        if (ct.IsCancellationRequested || queueGeneration != _queueResetGeneration || bmp == null)
             return;
 
         // Share single 400px bitmap for both mini and big covers with silky native-FPS GPU crossfade
@@ -6154,7 +6122,7 @@ public partial class MainWindow : Window
 
         string bgStyle = NormalizedLyricsBgStyle;
         var (palette, softMesh) = await Task.Run(() => (ColorExtractor.Extract(bmp), CreateSoftMeshBitmap(bmp, bgStyle)), ct);
-        if (!ct.IsCancellationRequested)
+        if (!ct.IsCancellationRequested && queueGeneration == _queueResetGeneration)
         {
             _lastCoverSourceForGlass = bmp;
             if (softMesh != null)
@@ -6170,6 +6138,7 @@ public partial class MainWindow : Window
 
     private async Task PushSmtcThumbnailAsync(System.Windows.Media.Imaging.BitmapSource bmp, CancellationToken ct)
     {
+        int queueGeneration = _queueResetGeneration;
         if (_smtc == null || ct.IsCancellationRequested) return;
         try
         {
@@ -6186,7 +6155,7 @@ public partial class MainWindow : Window
                 encoder.Save(ms);
                 return ms.ToArray();
             }, ct);
-            if (!ct.IsCancellationRequested)
+            if (!ct.IsCancellationRequested && queueGeneration == _queueResetGeneration)
                 await _smtc.UpdateThumbnailAsync(bytes);
         }
         catch { }
@@ -6324,12 +6293,13 @@ public partial class MainWindow : Window
 
     private async Task LoadLyricsAsync(TrackItem track, CancellationToken ct)
     {
+        int queueGeneration = _queueResetGeneration;
         var lines = track.Source == MusicSource.Local
             ? await Task.Run(() => LocalMusicService.TryLoadLocalLyrics(track.ExternalId), ct)
             : track.Source == MusicSource.QQ
                 ? await _qq.GetLyricsAsync(track.ExternalId, track.Id < 0 ? -track.Id : 0, ct)
                 : await _api.GetLyricsAsync(track.Id, ct);
-        if (ct.IsCancellationRequested) return;
+        if (ct.IsCancellationRequested || queueGeneration != _queueResetGeneration) return;
 
         _lyricsReleased = false;
         foreach (var line in lines)
@@ -6337,6 +6307,7 @@ public partial class MainWindow : Window
             line.ShowTranslation = _settings.ShowLyricsTranslation;
             line.ShowRomaji = _settings.ShowLyricsRomaji;
         }
+        EndLyricBrowse(recenter: false);
         _lyrics = lines;
         _lyricsBound = false;
         _activeLyricIndex = -1;
@@ -6461,7 +6432,11 @@ public partial class MainWindow : Window
 
     private void OnTrackChanged(TrackItem track)
     {
+        _settings.QueueCleared = false;
         _taskbarPreview.SetTrack(track);
+        RefreshCoverQueue();
+        _lyricTimingTrackKey = LyricTimingKey(track);
+        SyncLyricTimingControls();
         if (_lastUiTrack == (track.Source, track.Id))
             return;
         _lastUiTrack = (track.Source, track.Id);
@@ -6705,7 +6680,7 @@ public partial class MainWindow : Window
         int newIndex = -1;
         for (int i = 0; i < _lyrics.Count; i++)
         {
-            if (_lyrics[i].Time <= pos + TimeSpan.FromMilliseconds(120))
+            if (LyricAudioTime(_lyrics[i]) <= pos + TimeSpan.FromMilliseconds(120))
                 newIndex = i;
             else
                 break;
@@ -6723,19 +6698,13 @@ public partial class MainWindow : Window
 
         // 全曲所有非当前行保持一致的 3 档离散模糊（0 / 1.8 / 4.2），配合每行独立 BitmapCache：
         // 往下手动滚动再多行也不会突然变实，且每次切句因 PropertyChanged 判重仍仅有 4 行重算模糊，零卡顿！
-        bool useBlur = _settings.EnableLyricBlur && !_settings.UltraLowMemoryMode;
         for (int i = 0; i < _lyrics.Count; i++)
         {
             int dist = newIndex < 0 ? 99 : Math.Abs(i - newIndex);
             _lyrics[i].IsActive = (i == newIndex);
             _lyrics[i].IsPast = (i < newIndex);
 
-            _lyrics[i].BlurRadius = !useBlur ? 0.0 : dist switch
-            {
-                0 => 0.0,
-                1 => 1.5,
-                _ => 3.2
-            };
+            _lyrics[i].BlurRadius = LyricDepth(dist);
 
             _lyrics[i].LineOpacity = dist switch
             {
@@ -6751,7 +6720,7 @@ public partial class MainWindow : Window
         {
             PrepareActiveLyricWordRuns(newIndex);
             UpdateActiveLyricWordProgress(pos);
-            if (DateTime.UtcNow >= _manualScrollUntil)
+            if (!_browsingLyrics)
                 ScrollLyricToCenter(newIndex);
         }
         else
@@ -6905,7 +6874,7 @@ public partial class MainWindow : Window
 
         var words = _wordRunLine.Words;
         int count = Math.Min(words.Count, _wordRuns.Length);
-        double posMs = pos.TotalMilliseconds;
+        double posMs = (pos - _lyricOffset).TotalMilliseconds;
         for (int i = 0; i < count; i++)
         {
             double startMs = words[i].Start.TotalMilliseconds;
@@ -7149,7 +7118,7 @@ public partial class MainWindow : Window
         }
 
         _lyricWheelTargetOffset = Math.Clamp(_lyricWheelTargetOffset - e.Delta * 0.9, 0.0, LyricsScrollViewer.ScrollableHeight);
-        _manualScrollUntil = DateTime.UtcNow.AddSeconds(3.5);
+        BeginLyricBrowse();
         StartSmoothScroll();
     }
 
@@ -7157,8 +7126,8 @@ public partial class MainWindow : Window
     {
         if (sender is FrameworkElement fe && fe.Tag is LyricLine line)
         {
-            _manualScrollUntil = DateTime.MinValue;
-            SeekCurrentTrack(line.Time);
+            EndLyricBrowse(recenter: false);
+            SeekCurrentTrack(LyricAudioTime(line));
         }
     }
 
@@ -7235,7 +7204,7 @@ public partial class MainWindow : Window
     private bool _isCoverFocusMode;
 
     private bool ShouldAutoHideImmersiveControlsNow =>
-        _settings.AutoHideImmersiveControls &&
+        !_coverQueueOpen && _settings.AutoHideImmersiveControls &&
         (_isCoverFocusMode ? _settings.AutoHideOnCoverFocusPage : _settings.AutoHideOnLyricsPage);
 
     private void SyncImmersiveAutoHideTimer()
@@ -7251,6 +7220,7 @@ public partial class MainWindow : Window
     {
         if (!_isLyricsViewOpen)
             return;
+        if (_coverQueueOpen) { SetCoverQueue(false, animate: true); return; }
         SetCoverFocusMode(!_isCoverFocusMode, animate: true);
         SyncImmersiveAutoHideTimer();
     }
@@ -7363,9 +7333,12 @@ public partial class MainWindow : Window
         if (!_isLyricsViewOpen) return;
         if (_isLyricsFullscreen)
             SetLyricsFullscreen(false);
+        EndLyricBrowse(recenter: false);
         _isLyricsViewOpen = false;
         if (!_isInLowPowerBackground)
             MainShellGrid.Visibility = Visibility.Visible;
+        SetCoverQueue(false, animate: false);
+        CoverQueueList.ItemsSource = null;
         if (_isCoverFocusMode)
             SetCoverFocusMode(false, animate: false);
         UpdateNavIndicators();
@@ -8212,7 +8185,7 @@ public partial class MainWindow : Window
                 var resumeTrack = _pendingResumeTrack;
                 _pendingResumeTrack = null;
                 _pendingResumeSeconds = 0;
-                _manualScrollUntil = DateTime.MinValue;
+                EndLyricBrowse(recenter: false);
                 _ = PlayTrackAsync(resumeTrack, targetSec);
             }
             return;
@@ -8226,7 +8199,7 @@ public partial class MainWindow : Window
             BigCurrentTimeText.Text = formatted;
             if (seekNow)
             {
-                _manualScrollUntil = DateTime.MinValue;
+                EndLyricBrowse(recenter: false);
                 SeekCurrentTrack(target);
                 _smtc?.UpdateTimeline(target, _player.Duration);
             }
@@ -9150,7 +9123,7 @@ public partial class MainWindow : Window
         int newIndex = -1;
         for (int i = 0; i < _lyrics.Count; i++)
         {
-            if (_lyrics[i].Time <= pos + TimeSpan.FromMilliseconds(120))
+            if (LyricAudioTime(_lyrics[i]) <= pos + TimeSpan.FromMilliseconds(120))
                 newIndex = i;
             else
                 break;
@@ -9987,6 +9960,7 @@ public partial class MainWindow : Window
         BigCoverClip.RadiusX = coverRadius;
         BigCoverClip.RadiusY = coverRadius;
         ImmersiveLeftColumn.Width = coverSize + 14;
+        SyncCoverQueueSize();
         if (_isCoverFocusMode && ImmersiveContentGrid.ActualWidth > 0)
         {
             ImmersiveLeftColumnTranslate.BeginAnimation(TranslateTransform.XProperty, null);
@@ -10808,10 +10782,7 @@ public partial class MainWindow : Window
         else if (_isLyricsViewOpen)
             ResumeAmbientMotion();
 
-        if (!_settings.EnableLyricBlur)
-        {
-            foreach (var l in _lyrics) l.BlurRadius = 0;
-        }
+        RefreshLyricDepth();
         if (!_settings.EnableCoverRhythm)
         {
             if (BigCoverBeatScale != null) { BigCoverBeatScale.ScaleX = 1.0; BigCoverBeatScale.ScaleY = 1.0; }
@@ -12081,6 +12052,7 @@ public partial class MainWindow : Window
             QueueSourceText.ToolTip = null;
             QueueSourceText.Visibility = Visibility.Collapsed;
         }
+        QueueClearButton.IsEnabled = queue.Count > 0;
         QueueCountText.Text = $"共 {queue.Count} 首歌曲";
 
         if (_player.CurrentTrack is TrackItem current)
@@ -12108,7 +12080,7 @@ public partial class MainWindow : Window
             return;
 
         _player.InsertNext(track);
-        RefreshQueueList();
+        QueueMutationCompleted();
         ShowToast($"已置顶为下一首：《{track.Name}》");
     }
 
@@ -12118,22 +12090,32 @@ public partial class MainWindow : Window
         if (sender is not FrameworkElement fe || fe.Tag is not TrackItem track)
             return;
 
+        if (_player.Queue.Count == 1 && ReferenceEquals(track, _player.CurrentTrack))
+        {
+            ClearPlaybackQueue();
+            return;
+        }
+        bool resume = _player.PlayWhenReady;
         var (removed, wasCurrent, nextToPlay) = _player.RemoveFromQueue(track);
         if (!removed)
             return;
 
-        RefreshQueueList();
-        if (wasCurrent)
+        QueueMutationCompleted();
+        if (wasCurrent && nextToPlay != null)
         {
-            if (nextToPlay != null)
-            {
-                await PlayTrackAsync(nextToPlay);
-            }
+            if (resume) await PlayTrackAsync(nextToPlay);
             else
             {
+                _playTrackCts?.Cancel();
+                _reconnectCts?.Cancel();
+                _qualityChangeCts?.Cancel();
                 _player.StopImmediatelyForSwitch();
-                ShowToast("待播清单已清空");
-                return;
+                _pendingResumeTrack = nextToPlay;
+                _pendingResumeSeconds = 0;
+                OnTrackChanged(nextToPlay);
+                _ = LoadArtworkAndAmbientAsync(nextToPlay, CancellationToken.None);
+                _ = LoadLyricsAsync(nextToPlay, CancellationToken.None);
+                SaveLastPlaybackState(saveToDisk: true);
             }
         }
         ShowToast($"已从待播移除：《{track.Name}》");
@@ -12523,7 +12505,7 @@ public partial class MainWindow : Window
         if (ReferenceEquals(targetSv, LyricsScrollViewer))
         {
             StopSmoothScroll();
-            _manualScrollUntil = DateTime.UtcNow.AddSeconds(3.5);
+            BeginLyricBrowse();
         }
 
         double current = targetSv.VerticalOffset;
