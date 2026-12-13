@@ -1064,8 +1064,9 @@ public sealed class QQMusicApiClient : IDisposable
         {
             string lrcB64 = string.Empty;
             string transB64 = string.Empty;
+            string romaB64 = string.Empty;
 
-            // 1) 首选 musicu PlayLyricInfo：支持返回完整中文翻译 trans（需要正整数 songID）
+            // 1) 首选 musicu PlayLyricInfo：支持返回完整中文翻译 trans 与音译/罗马音 roma（需要正整数 songID）
             long resolvedSongId = songId > 0 ? songId : 0;
             if (resolvedSongId <= 0)
             {
@@ -1089,10 +1090,11 @@ public sealed class QQMusicApiClient : IDisposable
                             ["songMID"] = songMid,
                             ["songID"] = resolvedSongId,
                             ["trans"] = 1,
-                            ["roma"] = 0,
+                            ["roma"] = 1,
                             ["qrc"] = 0,
                             ["lrc_t"] = 0,
                             ["trans_t"] = 0,
+                            ["roma_t"] = 0,
                             ["type"] = 0
                         }, ct);
 
@@ -1101,6 +1103,7 @@ public sealed class QQMusicApiClient : IDisposable
                     {
                         lrcB64 = GetString(data, "lyric");
                         transB64 = GetString(data, "trans");
+                        romaB64 = GetString(data, "roma");
                     }
                 }
                 catch { }
@@ -1121,13 +1124,16 @@ public sealed class QQMusicApiClient : IDisposable
                     lrcB64 = GetString(root, "lyric");
                     if (string.IsNullOrEmpty(transB64))
                         transB64 = GetString(root, "trans");
+                    if (string.IsNullOrEmpty(romaB64))
+                        romaB64 = GetString(root, "roma");
                 }
             }
 
             var lrc = DecodeBase64Lrc(lrcB64);
             var trans = DecodeBase64Lrc(transB64);
+            var roma = DecodeBase64Lrc(romaB64);
 
-            var parsed = LrcParser.Parse(lrc, trans);
+            var parsed = LrcParser.Parse(lrc, trans, roma);
             if (parsed.Count > 0)
             {
                 if (_lyricCache.Count > 40)
@@ -1513,7 +1519,7 @@ public sealed class QQMusicApiClient : IDisposable
     {
         try
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), "CloudLitePlayer");
+            var tempDir = AppSettingsService.ActiveAudioTempCacheDir;
             Directory.CreateDirectory(tempDir);
 
             var threshold = DateTime.UtcNow - TimeSpan.FromMinutes(30);

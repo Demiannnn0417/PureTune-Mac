@@ -1740,7 +1740,7 @@ public class NeteaseApiClient : IDisposable
         var completed = false;
         try
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), "CloudLitePlayer");
+            var tempDir = AppSettingsService.ActiveAudioTempCacheDir;
             Directory.CreateDirectory(tempDir);
             var threshold = DateTime.UtcNow - TimeSpan.FromMinutes(30);
             foreach (var old in Directory.GetFiles(tempDir, "stream_*"))
@@ -1808,7 +1808,7 @@ public class NeteaseApiClient : IDisposable
         return (null, null, 0);
     }
 
-    public async Task<bool> ScrobbleTrackAsync(long songId, long sourceId, int playedSeconds, CancellationToken ct = default)
+    public async Task<bool> ScrobbleTrackAsync(long songId, long sourceId, int playedSeconds, string endReason = "playend", CancellationToken ct = default)
     {
         if (!CurrentUser.IsLoggedIn || songId <= 0 || playedSeconds < 10)
             return false;
@@ -1823,13 +1823,16 @@ public class NeteaseApiClient : IDisposable
                     json = new
                     {
                         download = 0,
-                        end = "playend",
+                        end = string.IsNullOrWhiteSpace(endReason) ? "playend" : endReason,
                         id = songId,
                         sourceId = sourceId > 0 ? sourceId.ToString() : "",
                         time = playedSeconds,
                         type = "song",
                         wifi = 0,
-                        source = "list"
+                        source = "list",
+                        mainsite = 1,
+                        mainsiteWeb = 1,
+                        content = ""
                     }
                 }
             };
@@ -1848,22 +1851,33 @@ public class NeteaseApiClient : IDisposable
     {
         try
         {
-            using var doc = await PostWeApiAsync("/weapi/song/lyric", new
+            using var doc = await PostWeApiAsync("/weapi/song/lyric/v1", new
             {
                 id = songId,
                 lv = -1,
                 kv = -1,
-                tv = -1
+                tv = -1,
+                rv = -1,
+                yv = -1,
+                ytv = -1,
+                yrv = -1,
+                cp = false
             }, ct);
 
             string? lrc = null;
             string? tlyric = null;
+            string? romalrc = null;
+            string? yrc = null;
             if (doc.RootElement.TryGetProperty("lrc", out var lrcObj) && lrcObj.TryGetProperty("lyric", out var lEl))
                 lrc = lEl.GetString();
             if (doc.RootElement.TryGetProperty("tlyric", out var tObj) && tObj.TryGetProperty("lyric", out var tEl))
                 tlyric = tEl.GetString();
+            if (doc.RootElement.TryGetProperty("romalrc", out var rObj) && rObj.TryGetProperty("lyric", out var rEl))
+                romalrc = rEl.GetString();
+            if (doc.RootElement.TryGetProperty("yrc", out var yObj) && yObj.TryGetProperty("lyric", out var yEl))
+                yrc = yEl.GetString();
 
-            return LrcParser.Parse(lrc, tlyric);
+            return LrcParser.Parse(lrc, tlyric, romalrc, yrc);
         }
         catch (Exception error) when (CanIgnoreEndpointError(error, ct))
         {

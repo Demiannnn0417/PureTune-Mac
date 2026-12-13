@@ -15,19 +15,27 @@ namespace CloudLitePlayer.Services;
 public sealed class ImageCacheService : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly HttpClient _directHttp;
     private readonly string _diskCacheDir;
 
-    // Separate pools so large covers never pile up in RAM
+    // Three-tier bounded LRU RAM pools:
+    // 1) Small (<=100px, e.g. 64x64 track/sidebar thumbnails): 300 entries (~4.8 MB max) -> 0ms instant playlist switch!
+    // 2) Medium (101..360px, e.g. 200px home cards & playlist hero covers): 48 entries (~7.5 MB max, cleared on minimize)
+    // 3) Large (>360px, e.g. 800px HD lyrics covers): 4 entries (~10 MB max, cleared on minimize)
     private readonly Dictionary<string, LinkedListNode<(string Key, BitmapImage Image)>> _smallMap = new();
     private readonly LinkedList<(string Key, BitmapImage Image)> _smallLru = new();
-    private const int MaxSmallEntries = 20; // 64x64 (~16KB each => ~0.3MB total)
+    private const int MaxSmallEntries = 300;
+
+    private readonly Dictionary<string, LinkedListNode<(string Key, BitmapImage Image)>> _mediumMap = new();
+    private readonly LinkedList<(string Key, BitmapImage Image)> _mediumLru = new();
+    private const int MaxMediumEntries = 48;
 
     private readonly Dictionary<string, LinkedListNode<(string Key, BitmapImage Image)>> _largeMap = new();
     private readonly LinkedList<(string Key, BitmapImage Image)> _largeLru = new();
     private const int MaxLargeEntries = 4;
 
-    /// <summary>封面解码上限：400px 兼顾高分屏锐利清晰度与极低前台内存占用。</summary>
-    private const int MaxDecodeSize = 400;
+    /// <summary>封面解码上限：800px，确保沉浸歌词页 / 纯享模式与 2K/4K 高分屏下封面锐利清晰，配合 MaxLargeEntries=4 严控内存。</summary>
+    private const int MaxDecodeSize = 800;
 
     private readonly ConcurrentDictionary<string, Task<BitmapImage?>> _inFlight = new();
     private readonly SemaphoreSlim _decodeGate = new(3, 3);
@@ -43,8 +51,10 @@ public sealed class ImageCacheService : IDisposable
 
         var handler = new SocketsHttpHandler
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(3),
-            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(45),
+            UseProxy = true,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
             MaxConnectionsPerServer = 6,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         };
@@ -53,26 +63,51 @@ public sealed class ImageCacheService : IDisposable
             Timeout = TimeSpan.FromSeconds(6)
         };
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
+
+        // 直连兜底客户端（UseProxy = false）：当系统代理拒连/重置/超时国内音乐 CDN 时自动绕过代理拉取封面
+        var directHandler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+            MaxConnectionsPerServer = 6,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        };
+        _directHttp = new HttpClient(directHandler)
+        {
+            Timeout = TimeSpan.FromSeconds(6)
+        };
+        _directHttp.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
         _ = Task.Run(PruneDiskCacheIfOversized);
     }
 
-    /// <summary>后台低优先级修剪封面磁盘缓存：超过 260 张时只清理最久未访问的旧图，长期使用不膨胀磁盘。</summary>
+    /// <summary>后台低优先级修剪封面磁盘缓存：超过 800 张时只清理最久未访问的旧图，长期使用不膨胀磁盘。</summary>
     private void PruneDiskCacheIfOversized()
     {
         try
         {
             var files = new DirectoryInfo(_diskCacheDir).GetFiles("*.jpg");
-            if (files.Length <= 260)
+            if (files.Length <= 800)
                 return;
 
             Array.Sort(files, (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
-            int removeCount = files.Length - 180;
+            int removeCount = files.Length - 600;
             for (int i = 0; i < removeCount; i++)
             {
                 try { files[i].Delete(); } catch { }
             }
         }
         catch { }
+    }
+
+    private (Dictionary<string, LinkedListNode<(string Key, BitmapImage Image)>> Map,
+             LinkedList<(string Key, BitmapImage Image)> Lru,
+             int Limit) SelectPool(int decodeSize)
+    {
+        if (decodeSize <= 100) return (_smallMap, _smallLru, MaxSmallEntries);
+        if (decodeSize <= 360) return (_mediumMap, _mediumLru, MaxMediumEntries);
+        return (_largeMap, _largeLru, MaxLargeEntries);
     }
 
     public BitmapImage? TryGetCached(string? url, int decodeSize = 320)
@@ -82,12 +117,10 @@ public sealed class ImageCacheService : IDisposable
 
         decodeSize = Math.Min(decodeSize, MaxDecodeSize);
         var cacheKey = $"{AppendResizeParam(url, decodeSize)}#{decodeSize}";
-        bool isSmall = decodeSize <= 100;
 
         lock (_lock)
         {
-            var map = isSmall ? _smallMap : _largeMap;
-            var lru = isSmall ? _smallLru : _largeLru;
+            var (map, lru, _) = SelectPool(decodeSize);
             if (map.TryGetValue(cacheKey, out var node))
             {
                 lru.Remove(node);
@@ -148,13 +181,9 @@ public sealed class ImageCacheService : IDisposable
             {
                 _decodeGate.Release();
             }
-            bool isSmall = decodeSize <= 100;
-
             lock (_lock)
             {
-                var map = isSmall ? _smallMap : _largeMap;
-                var lru = isSmall ? _smallLru : _largeLru;
-                int limit = isSmall ? MaxSmallEntries : MaxLargeEntries;
+                var (map, lru, limit) = SelectPool(decodeSize);
 
                 if (!map.ContainsKey(cacheKey))
                 {
@@ -182,22 +211,46 @@ public sealed class ImageCacheService : IDisposable
 
     private async Task<byte[]?> DownloadWithRetryAsync(string sizedUrl)
     {
-        // NetEase CDN nodes (p1-p4.music.126.net) share the same image paths; failover on transient timeout
+        // NetEase/QQ CDN 节点容错 + 代理/直连双通道兜底：
+        // 先走默认系统代理尝试首选节点；若挂代理后超时/断连，立即自动切直连通道重试，防止封面卡在上一首。
         var candidates = BuildCdnCandidates(sizedUrl);
+
+        // 1) 首选走系统代理（或无代理直连）
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4.0));
+            var data = await _http.GetByteArrayAsync(candidates[0], cts.Token);
+            if (data.Length > 0)
+                return data;
+        }
+        catch { }
+
+        // 2) 优先用直连绕过不稳定代理，依次尝试全部 CDN 备选节点
         foreach (var url in candidates)
         {
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4.5));
-                var data = await _http.GetByteArrayAsync(url, cts.Token);
+                var data = await _directHttp.GetByteArrayAsync(url, cts.Token);
                 if (data.Length > 0)
                     return data;
             }
-            catch
-            {
-                // Try next CDN node / retry
-            }
+            catch { }
         }
+
+        // 3) 若用户必须走代理才能出网，再用代理通道尝试剩余备选节点
+        for (int i = 1; i < candidates.Count; i++)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4.5));
+                var data = await _http.GetByteArrayAsync(candidates[i], cts.Token);
+                if (data.Length > 0)
+                    return data;
+            }
+            catch { }
+        }
+
         return null;
     }
 
@@ -267,6 +320,13 @@ public sealed class ImageCacheService : IDisposable
             var sep = url.Contains('?') ? "&" : "?";
             return $"{url}{sep}param={size}y{size}";
         }
+        if (size >= 600 && url.Contains("y.gtimg.cn", StringComparison.OrdinalIgnoreCase))
+        {
+            if (url.Contains("T002R300x300M000", StringComparison.OrdinalIgnoreCase))
+                return url.Replace("T002R300x300M000", "T002R800x800M000", StringComparison.OrdinalIgnoreCase);
+            if (url.Contains("T002R500x500M000", StringComparison.OrdinalIgnoreCase))
+                return url.Replace("T002R500x500M000", "T002R800x800M000", StringComparison.OrdinalIgnoreCase);
+        }
         return url;
     }
 
@@ -278,6 +338,8 @@ public sealed class ImageCacheService : IDisposable
     {
         lock (_lock)
         {
+            _mediumMap.Clear();
+            _mediumLru.Clear();
             _largeMap.Clear();
             _largeLru.Clear();
         }
@@ -309,6 +371,8 @@ public sealed class ImageCacheService : IDisposable
             {
                 _smallMap.Clear();
                 _smallLru.Clear();
+                _mediumMap.Clear();
+                _mediumLru.Clear();
                 _largeMap.Clear();
                 _largeLru.Clear();
             }
@@ -328,6 +392,7 @@ public sealed class ImageCacheService : IDisposable
     public void Dispose()
     {
         _http.Dispose();
+        _directHttp.Dispose();
         _decodeGate.Dispose();
     }
 }
