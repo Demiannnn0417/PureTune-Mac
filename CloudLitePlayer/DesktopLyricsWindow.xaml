@@ -14,7 +14,7 @@
         ResizeMode="NoResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
         TextOptions.TextHintingMode="Fixed"
         SizeChanged="Window_SizeChanged"

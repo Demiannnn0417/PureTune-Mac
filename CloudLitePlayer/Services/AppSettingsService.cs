@@ -7,7 +7,7 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.2.0";
+    public const string CurrentAppVersion = "1.2.1";
 
     public string LastSeenVersion { get; set; } = string.Empty;
     // RosePaper (默认绯红浅白), Porcelain, WarmSand, Carbon, PureBlack, Dynamic
@@ -44,7 +44,6 @@ public class AppSettings
     public string HotkeyVolDown { get; set; } = "Ctrl+Shift+Down";
     public double Volume { get; set; } = 0.75;
     public bool IsMuted { get; set; } = false;
-    public bool QueueCleared { get; set; }
     public SavedTrackSnapshot? LastTrack { get; set; }
     public double LastPositionSeconds { get; set; } = 0;
     public int LastPlayMode { get; set; } = 0;
@@ -53,10 +52,6 @@ public class AppSettings
     // 记忆上次使用的音源账号："Netease" 或 "QQ"
     public string LastMusicSource { get; set; } = "Netease";
     public string PreferredAudioDeviceName { get; set; } = string.Empty;
-    public bool ExclusiveOutput { get; set; }
-    // Positive offsets delay the displayed cue, in deciseconds.
-    public int GlobalLyricOffsetSteps { get; set; }
-    public Dictionary<string, int> SongLyricOffsetSteps { get; set; } = [];
     public bool ShowLyricsTranslation { get; set; } = true;
     public bool ShowLyricsRomaji { get; set; } = false;
 
@@ -83,6 +78,7 @@ public class AppSettings
 public class SavedTrackSnapshot
 {
     public long Id { get; set; }
+    public long CloudSongId { get; set; }
     public MusicSource Source { get; set; } = MusicSource.Netease;
     public string ExternalId { get; set; } = string.Empty;
     public string MediaMid { get; set; } = string.Empty;
@@ -101,6 +97,7 @@ public class SavedTrackSnapshot
     public static SavedTrackSnapshot FromTrack(TrackItem t) => new()
     {
         Id = t.Id,
+        CloudSongId = t.CloudSongId,
         Source = t.Source,
         ExternalId = t.ExternalId,
         MediaMid = t.MediaMid,
@@ -120,6 +117,7 @@ public class SavedTrackSnapshot
     public TrackItem ToTrackItem() => new()
     {
         Id = Id,
+        CloudSongId = CloudSongId,
         Source = Source,
         ExternalId = ExternalId,
         MediaMid = MediaMid,
@@ -271,13 +269,6 @@ public static class AppSettingsService
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "CloudLitePlayer",
         "last_queue.json");
-
-    public static void ClearLastQueue()
-    {
-        try { File.Delete(LastQueuePath); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
 
     public static void SaveLastQueue(string sourceName, IReadOnlyList<TrackItem> queue, long activeTrackId)
     {

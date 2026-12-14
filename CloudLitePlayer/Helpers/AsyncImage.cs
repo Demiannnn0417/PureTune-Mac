@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -95,9 +96,10 @@ public static class AsyncImage
         }
 
         int size = GetDecodeSize(img);
+        int decodeSize = GetDpiDecodeSize(img, size);
 
         // 0ms synchronous RAM cache hit
-        var cached = CacheService.TryGetCached(url, size);
+        var cached = CacheService.TryGetCached(url, decodeSize);
         if (cached != null)
         {
             img.BeginAnimation(UIElement.OpacityProperty, null);
@@ -114,7 +116,7 @@ public static class AsyncImage
 
         try
         {
-            var bmp = await CacheService.GetImageAsync(url, size, cts.Token);
+            var bmp = await CacheService.GetImageAsync(url, decodeSize, cts.Token);
             if (!cts.IsCancellationRequested && bmp != null && GetUrl(img) == url && GetDecodeSize(img) == size)
             {
                 EnqueueCommit(img, url, size, bmp);
@@ -127,6 +129,14 @@ public static class AsyncImage
                 img.SetValue(ActiveCtsProperty, null);
             cts.Dispose();
         }
+    }
+
+    private static int GetDpiDecodeSize(Visual visual, int logicalSize)
+    {
+        var dpi = VisualTreeHelper.GetDpi(visual);
+        double scale = Math.Max(dpi.DpiScaleX, dpi.DpiScaleY);
+        if (!double.IsFinite(scale) || scale <= 0) scale = 1.0;
+        return Math.Min(ImageCacheService.MaxDecodeSize, Math.Max(1, (int)Math.Ceiling(logicalSize * Math.Max(1.0, scale))));
     }
 
     private static void EnqueueCommit(Image img, string url, int size, BitmapImage bmp)

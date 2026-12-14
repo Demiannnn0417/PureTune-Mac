@@ -12,6 +12,7 @@
         SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
+        TextOptions.TextHintingMode="Fixed"
         ResizeMode="NoResize">
     <Grid Margin="12">
         <Border CornerRadius="20" Background="#F6101018" CacheMode="BitmapCache" IsHitTestVisible="False">

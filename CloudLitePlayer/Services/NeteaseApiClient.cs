@@ -79,12 +79,10 @@ public class NeteaseApiClient : IDisposable
         ApplyPcIdentity(_cookies);
     }
 
-    private static HttpClientHandler CreateHandler() => new()
-    {
-        UseCookies = false,
-        AllowAutoRedirect = false,
-        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-    };
+    private static HttpMessageHandler CreateHandler() => ProxyFallbackHttpHandler.Create(
+        cookies: null,
+        allowAutoRedirect: false,
+        decompression: DecompressionMethods.GZip | DecompressionMethods.Deflate);
 
     private static string DefaultSessionPath() => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CloudLitePlayer", "session.json");
@@ -591,7 +589,6 @@ public class NeteaseApiClient : IDisposable
                     TrackCount = item.TryGetProperty("trackCount", out var tc) ? tc.GetInt32() : 0,
                     CreatorName = creatorName,
                     Description = item.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "",
-                    ExternalKind = item.TryGetProperty("specialType", out var type) && type.TryGetInt32(out int kind) ? kind : -1,
                     IsMine = creatorId == userId
                 });
             }
@@ -1001,24 +998,11 @@ public class NeteaseApiClient : IDisposable
         return list;
     }
 
-    public async Task<List<TrackItem>> GetPlaylistTracksAsync(long playlistId, CancellationToken ct = default, bool requireComplete = false)
+    public async Task<List<TrackItem>> GetPlaylistTracksAsync(long playlistId, CancellationToken ct = default)
     {
         using var doc = await PostWeApiAsync("/weapi/v6/playlist/detail", new { id = playlistId, n = 1000, s = 8 }, ct);
         if (!doc.RootElement.TryGetProperty("playlist", out var pl))
-        {
-            if (requireComplete) throw new InvalidDataException("无法核对歌单内容");
             return [];
-        }
-        if (requireComplete)
-        {
-            if (!CurrentUser.IsLoggedIn || !pl.TryGetProperty("id", out var id) || id.GetInt64() != playlistId ||
-                !pl.TryGetProperty("userId", out var owner) || owner.GetInt64() != CurrentUser.UserId ||
-                !pl.TryGetProperty("specialType", out var kind) || kind.GetInt32() != 0)
-                throw new InvalidDataException("仅支持自己的普通歌单");
-            if (!pl.TryGetProperty("trackIds", out var entries) || entries.ValueKind != JsonValueKind.Array ||
-                !pl.TryGetProperty("trackCount", out var count) || count.GetInt32() != entries.GetArrayLength())
-                throw new InvalidDataException("无法核对歌单曲目");
-        }
 
         var trackIds = new List<long>();
         if (pl.TryGetProperty("trackIds", out var idsArr) && idsArr.ValueKind == JsonValueKind.Array)
@@ -1061,8 +1045,6 @@ public class NeteaseApiClient : IDisposable
         }).ToList();
 
         var batchResults = await Task.WhenAll(batchTasks);
-        if (requireComplete && batchResults.Sum(b => b.Count) != trackIds.Count)
-            throw new InvalidDataException("歌单未加载完整");
         var result = new List<TrackItem>(trackIds.Count);
         int index = 1;
         foreach (var part in batchResults)
@@ -1321,37 +1303,27 @@ public class NeteaseApiClient : IDisposable
         }
     }
 
-    internal async Task<long> CreatePlaylistAsync(string name, bool privateList = false, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(name) || !CurrentUser.IsLoggedIn) return 0;
-        using var doc = await PostWeApiAsync("/weapi/playlist/create",
-            new { name = name.Trim(), privacy = privateList ? 10 : 0, type = "NORMAL" }, ct);
-        var root = doc.RootElement;
-        if (ReadInt(root, "code") != 200) return 0;
-        return root.TryGetProperty("playlist", out var pl) && pl.ValueKind == JsonValueKind.Object
-            ? ReadLong(pl, "id") : ReadLong(root, "id");
-    }
-
-    // Check ownership, complete membership and the exact starting order before replacing it.
-    internal async Task<bool> ChangePlaylistSongAsync(long playlistId, long trackId, bool add, CancellationToken ct = default)
+    public async Task<(bool Ok, bool AlreadyExists)> AddTrackToPlaylistAsync(long playlistId, long trackId, CancellationToken ct = default)
     {
         if (!CurrentUser.IsLoggedIn || playlistId <= 0 || trackId <= 0)
-            return false;
+            return (false, false);
         try
         {
             using var doc = await PostWeApiAsync("/weapi/playlist/manipulate/tracks", new
             {
-                op = add ? "add" : "del",
+                op = "add",
                 pid = playlistId,
                 trackIds = $"[{trackId}]",
                 imme = "true"
             }, ct);
             int code = doc.RootElement.TryGetProperty("code", out var c) ? c.GetInt32() : 0;
-            return code == 200;
+            if (code == 200) return (true, false);
+            if (code == 502) return (false, true);
+            return (false, false);
         }
         catch
         {
-            return false;
+            return (false, false);
         }
     }
 
@@ -1392,45 +1364,10 @@ public class NeteaseApiClient : IDisposable
 
                 foreach (var item in dataEl.EnumerateArray())
                 {
-                    TrackItem? t = null;
-                    if (item.TryGetProperty("simpleSong", out var simple) && simple.ValueKind == JsonValueKind.Object)
-                    {
-                        t = ParseTrack(simple, index);
-                    }
-
-                    long cloudSongId = item.TryGetProperty("songId", out var sidEl) && sidEl.ValueKind == JsonValueKind.Number ? sidEl.GetInt64() : 0;
-                    string cloudName = item.TryGetProperty("songName", out var snEl) ? snEl.GetString() ?? "" : "";
-                    string cloudArtist = item.TryGetProperty("artist", out var arEl) ? arEl.GetString() ?? "" : "";
-                    string cloudAlbum = item.TryGetProperty("album", out var alEl) ? alEl.GetString() ?? "" : "";
-
-                    if (t == null)
-                    {
-                        t = new TrackItem
-                        {
-                            Id = cloudSongId,
-                            Name = string.IsNullOrWhiteSpace(cloudName) ? "云盘曲目" : cloudName,
-                            Artists = string.IsNullOrWhiteSpace(cloudArtist) ? "未知歌手" : cloudArtist,
-                            Album = cloudAlbum,
-                            Index = index
-                        };
-                    }
-                    else
-                    {
-                        if (t.Id <= 0 && cloudSongId > 0) t.Id = cloudSongId;
-                        if (string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(cloudName)) t.Name = cloudName;
-                        if (string.IsNullOrWhiteSpace(t.Artists) && !string.IsNullOrWhiteSpace(cloudArtist))
-                        {
-                            t.Artists = cloudArtist;
-                            t.ArtistList = [new ArtistRef { Id = 0, Name = cloudArtist, HasTrailingSeparator = false }];
-                        }
-                        if (string.IsNullOrWhiteSpace(t.Album) && !string.IsNullOrWhiteSpace(cloudAlbum)) t.Album = cloudAlbum;
-                    }
-
-                    if (t.Id > 0)
-                    {
-                        tracks.Add(t);
-                        index++;
-                    }
+                    var track = ParseCloudDiskItem(item, index);
+                    if (track == null) continue;
+                    tracks.Add(track);
+                    index++;
                 }
 
                 bool hasMore = root.TryGetProperty("hasMore", out var moreEl) && moreEl.ValueKind == JsonValueKind.True;
@@ -1445,12 +1382,77 @@ public class NeteaseApiClient : IDisposable
         return (tracks, totalCount, usedSize, maxSize);
     }
 
+    private static TrackItem? ParseCloudDiskItem(JsonElement item, int index)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return null;
+
+        TrackItem? t = null;
+        if (item.TryGetProperty("simpleSong", out var simple) && simple.ValueKind == JsonValueKind.Object)
+            t = ParseTrack(simple, index);
+
+        JsonElement nested = default;
+        bool hasNested = item.TryGetProperty("privateCloud", out nested) && nested.ValueKind == JsonValueKind.Object;
+
+        long cloudSongId = ReadLongFlexible(item, "songId");
+        if (cloudSongId <= 0 && hasNested) cloudSongId = ReadLongFlexible(nested, "songId");
+        if (cloudSongId <= 0) cloudSongId = ReadLongFlexible(item, "id");
+        if (cloudSongId <= 0 && t != null) cloudSongId = t.Id;
+
+        string cloudName = ReadStringFlexible(item, "songName");
+        if (cloudName.Length == 0 && hasNested) cloudName = ReadStringFlexible(nested, "song");
+        string cloudArtist = ReadStringFlexible(item, "artist");
+        if (cloudArtist.Length == 0 && hasNested) cloudArtist = ReadStringFlexible(nested, "artist");
+        string cloudAlbum = ReadStringFlexible(item, "album");
+        if (cloudAlbum.Length == 0 && hasNested) cloudAlbum = ReadStringFlexible(nested, "album");
+        string cloudFile = ReadStringFlexible(item, "fileName");
+        if (cloudFile.Length == 0 && hasNested) cloudFile = ReadStringFlexible(nested, "fileName");
+        if (string.IsNullOrWhiteSpace(cloudName)) cloudName = Path.GetFileNameWithoutExtension(cloudFile);
+
+        if (t == null)
+        {
+            t = new TrackItem
+            {
+                Id = cloudSongId,
+                Name = string.IsNullOrWhiteSpace(cloudName) ? "云盘曲目" : cloudName,
+                Artists = string.IsNullOrWhiteSpace(cloudArtist) ? "未知歌手" : cloudArtist,
+                Album = cloudAlbum,
+                Index = index
+            };
+        }
+        else
+        {
+            if (t.Id <= 0 && cloudSongId > 0) t.Id = cloudSongId;
+            if (string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(cloudName)) t.Name = cloudName;
+            if (string.IsNullOrWhiteSpace(t.Artists) && !string.IsNullOrWhiteSpace(cloudArtist))
+            {
+                t.Artists = cloudArtist;
+                t.ArtistList = [new ArtistRef { Id = 0, Name = cloudArtist, HasTrailingSeparator = false }];
+            }
+            if (string.IsNullOrWhiteSpace(t.Album) && !string.IsNullOrWhiteSpace(cloudAlbum)) t.Album = cloudAlbum;
+        }
+
+        t.CloudSongId = cloudSongId;
+        if (t.Id <= 0 && t.CloudSongId > 0) t.Id = t.CloudSongId;
+        return t.Id > 0 ? t : null;
+    }
+
     private static long ReadLongFlexible(JsonElement el, string prop)
     {
-        if (!el.TryGetProperty(prop, out var v)) return 0;
+        if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(prop, out var v)) return 0;
         if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long n)) return n;
         if (v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), out long s)) return s;
         return 0;
+    }
+
+    private static string ReadStringFlexible(JsonElement el, string prop)
+    {
+        if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(prop, out var v)) return string.Empty;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString() ?? string.Empty,
+            JsonValueKind.Number => v.GetRawText(),
+            _ => string.Empty
+        };
     }
 
     public async Task<bool> ToggleCollectAlbumAsync(long albumId, bool collect, CancellationToken ct = default)
@@ -1724,7 +1726,7 @@ public class NeteaseApiClient : IDisposable
                 using var document = useEapi
                     ? await PostEApiAsync("/api/song/enhance/player/url/v1", payload, ct)
                     : await PostWeApiAsync("/weapi/song/enhance/player/url/v1", payload, ct);
-                var result = ExtractSongUrl(document.RootElement, songId, requestedBitrate, out var locked);
+                var result = ExtractSongUrl(document.RootElement, songId, out var locked);
                 // A preview means this song is locked; changing tiers cannot unlock it.
                 if (locked) return (null, null, 0);
                 if (!string.IsNullOrEmpty(result.Url)) return result;
@@ -1732,7 +1734,7 @@ public class NeteaseApiClient : IDisposable
             catch (Exception error) when (CanTryAnotherSongEndpoint(error, ct)) { }
         }
 
-        foreach (var bitrate in new[] { 999000, 320000, 192000, 128000 }.Where(value => value <= requestedBitrate))
+        foreach (var bitrate in new[] { 999000, 320000, 192000, 128000 })
         {
             ct.ThrowIfCancellationRequested();
             try
@@ -1741,7 +1743,7 @@ public class NeteaseApiClient : IDisposable
                 {
                     ids = $"[{songId}]", br = bitrate
                 }, ct);
-                var result = ExtractSongUrl(document.RootElement, songId, requestedBitrate, out var locked);
+                var result = ExtractSongUrl(document.RootElement, songId, out var locked);
                 if (locked) return (null, null, 0);
                 if (!string.IsNullOrEmpty(result.Url)) return result;
             }
@@ -1799,7 +1801,7 @@ public class NeteaseApiClient : IDisposable
         }
     }
 
-    private static (string? Url, string? Level, long Size) ExtractSongUrl(JsonElement root, long songId, int maximumBitrate, out bool locked)
+    private static (string? Url, string? Level, long Size) ExtractSongUrl(JsonElement root, long songId, out bool locked)
     {
         locked = false;
         if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
@@ -1821,7 +1823,6 @@ public class NeteaseApiClient : IDisposable
                     continue;
                 }
                 var bitrate = ReadInt(item, "br");
-                if (maximumBitrate < 999000 && bitrate > maximumBitrate) continue;
                 var url = item.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
                 var level = item.TryGetProperty("level", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null;
                 var size = item.TryGetProperty("size", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt64() : 0;

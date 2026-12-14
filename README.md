@@ -1,6 +1,6 @@
 # PureTune
 
-> 轻量级 Windows 原生桌面音乐播放器 · 基于 **.NET 10 WPF** 与 **BASS 0ms 无缝连播引擎**  
+> 当前版本：**v1.2.1** · 轻量级 Windows 原生桌面音乐播放器 · 基于 **.NET 10 WPF** 与 **BASS 0ms 无缝连播引擎**  
 > Author: **i-han9**
 
 PureTune 是一款专为追求**极致低资源占用、流畅动效与原生质感**的 Windows 用户打造的第三方桌面音乐播放器，支持 **网易云音乐** 与 **QQ 音乐** 双平台自有账号接入。相比传统的 Chromium / Electron 套壳客户端，PureTune 基于 .NET 10 原生 WPF 构建，无内置浏览器内核开销，支持最小化及全屏游戏/视频场景下的自动低功耗瘦身模式。
@@ -18,10 +18,24 @@ PureTune 是一款专为追求**极致低资源占用、流畅动效与原生质
 
 ---
 
+## 更新日志
+
+### v1.2.1（2026-12-14）
+
+**问题修复**
+
+- 修复**音乐云盘无法播放**：兼容云盘条目嵌套结构与字符串 ID，云盘歌曲优先使用云盘 ID 取链，并移除会误过滤高码率播放地址的码率限制；重启后队列恢复仍保留云盘 ID。
+- 修复**心动模式切换后仍按原歌单顺序播放**：改为使用网易云「我喜欢的音乐」歌单生成官方心动推荐队列，并恢复自动续播。
+- 修复**本地音乐无法获取歌曲信息**：支持读取 MP3（ID3v2）与 FLAC 的标题、歌手、专辑、时长及内嵌封面；无标签文件仍回退到文件名/目录解析。
+- 修复**关闭代理 / VPN 后无法连接**：API 请求在系统代理不可用时自动改用直连重试，并优化连接超时与连接池生命周期。
+- 优化**界面清晰度**：文字改用更锐利的 `Display` 排版与 `Fixed` Hinting，封面按当前屏幕 DPI 自适应解码（最高 1024px）并提升缩放质量，改善高 DPI / OLED 屏幕下界面和封面发虚的问题。
+
+---
+
 ## 核心特性
 
 - **极低系统资源占用 & 原生托盘后台**
-  - 原生 .NET 10 WPF 渲染，零 Electron / Chromium 内存包袱，支持 `PerMonitorV2` 高分屏锐利 ClearType 字体；
+  - 原生 .NET 10 WPF 渲染，零 Electron / Chromium 内存包袱，支持 `PerMonitorV2` 高分屏清晰显示（Display 字形排版、Fixed Hinting，封面按 DPI 自适应解码）；
   - 正常前台闲置 CPU `< 1%`，点右上角 `✕` 可直接最小化到纯 Win32 系统托盘（支持右键切歌/暂停/退出）；
   - **游戏、全屏与托盘自动低功耗**：无论是最小化、隐藏至系统托盘，还是切换至全屏游戏（独占 DirectX / 无边框全屏）或同屏最大化窗口，2 秒内自动暂停界面渲染、释放大封面与缓存并压回 **8–20 MB** 后台物理内存，切回即刻 0ms 恢复，音频全程无缝播放不中断。
 - **采样级 0ms 无缝连播（Gapless Playback）**
@@ -40,7 +54,7 @@ PureTune 是一款专为追求**极致低资源占用、流畅动效与原生质
 - **网易云音乐 & QQ 音乐双平台自有账号接入 + 本地开放格式音乐**
   - 支持用户通过本人合法账号扫码登录 **网易云音乐** 与 **QQ 音乐**（二维码过期自动刷新），并在两套音源间一键无缝切换，**自动记忆上次使用的音源账号**；
   - 严格按各自平台官方权益同步个人歌单、红心、每日推荐、心动模式（含自动续杯）、**音乐云盘**、收藏专辑及对应音质挡位（无权限时自动回退并同步显示实际音质）；
-  - 支持**本地音乐**导入（仅支持未加密开放音频格式 `.mp3 / .flac / .wav / .m4a / .aac / .ogg / .opus / .wma` 及同目录 `.lrc` 歌词，绝不涉及任何加密格式解密）。
+  - 支持**本地音乐**导入（仅支持未加密开放音频格式 `.mp3 / .flac / .wav / .m4a / .aac / .ogg / .opus / .wma` 及同目录 `.lrc` 歌词，绝不涉及任何加密格式解密）；自动读取 MP3（ID3v2）/ FLAC 的**歌曲标签与内嵌封面**，无标签时回退文件名解析。
 
 ---
 
@@ -72,12 +86,14 @@ dotnet run --project CloudLitePlayer/CloudLitePlayer.csproj -c Release
 
 ### 发布单文件可执行程序
 ```powershell
-# 依赖本机 .NET 10 运行时（约 1.2 MB）
+# 依赖本机 .NET 10 运行时
 dotnet publish CloudLitePlayer/CloudLitePlayer.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
 
 # 独立自包含单文件版（无需目标机器安装 .NET）
 dotnet publish CloudLitePlayer/CloudLitePlayer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o release
 ```
+
+> GitHub Release 分发时，可将自包含单文件重命名为 `PureTune_v<版本>_安装包.exe`（程序会根据文件名进入安装/更新界面），并将同名 `.zip` 一并上传。
 
 ---
 

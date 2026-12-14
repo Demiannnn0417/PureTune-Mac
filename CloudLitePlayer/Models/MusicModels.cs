@@ -159,6 +159,8 @@ public class StatsFriendRow
 public class TrackItem : INotifyPropertyChanged
 {
     public long Id { get; set; }
+    /// <summary>网易云「音乐云盘」上传文件的 songId；普通曲目为 0。云盘播放时优先使用此 ID。</summary>
+    public long CloudSongId { get; set; }
     /// <summary>曲目来源；Id 与 ExternalId 都只在各自来源内唯一。</summary>
     public MusicSource Source { get; set; } = MusicSource.Netease;
     /// <summary>源站自己的标识（QQ 音乐是 songmid），网易云曲目留空。</summary>
@@ -214,7 +216,8 @@ public class TrackItem : INotifyPropertyChanged
         ? string.Empty
         : (Source == MusicSource.QQ
             ? CoverUrl.Replace("R300x300", "R150x150", StringComparison.OrdinalIgnoreCase)
-            : CoverUrl.Contains("param=", StringComparison.OrdinalIgnoreCase)
+            : (CoverUrl.StartsWith("embedded:", StringComparison.Ordinal) ||
+               CoverUrl.Contains("param=", StringComparison.OrdinalIgnoreCase))
                 ? CoverUrl
                 : $"{CoverUrl}{(CoverUrl.Contains('?') ? "&" : "?")}param=80y80");
     public long DurationMs { get; set; }
@@ -510,4 +513,3 @@ public class AmbientPalette
     public Color Accent { get; set; } = Color.FromRgb(96, 42, 74);
     public Color DeepBase { get; set; } = Color.FromRgb(14, 14, 20);
 }
-

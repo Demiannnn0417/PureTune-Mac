@@ -34,8 +34,8 @@ public sealed class ImageCacheService : IDisposable
     private readonly LinkedList<(string Key, BitmapImage Image)> _largeLru = new();
     private const int MaxLargeEntries = 4;
 
-    /// <summary>封面解码上限：800px，确保沉浸歌词页 / 纯享模式与 2K/4K 高分屏下封面锐利清晰，配合 MaxLargeEntries=4 严控内存。</summary>
-    private const int MaxDecodeSize = 800;
+    /// <summary>封面解码上限：1024px；调用方会按当前屏幕 DPI 放大解码尺寸，保证高分屏下封面锐利。</summary>
+    public const int MaxDecodeSize = 1024;
 
     private readonly ConcurrentDictionary<string, Task<BitmapImage?>> _inFlight = new();
     private readonly SemaphoreSlim _decodeGate = new(3, 3);
@@ -45,8 +45,7 @@ public sealed class ImageCacheService : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CloudLitePlayer", "covers");
     private const string EmbeddedPrefix = "embedded:";
 
-    // Called by the background library scan. Deduplicate artwork across an album
-    // without retaining image bytes in each row or writing one file per size.
+    /// <summary>把本地音频内嵌封面写入磁盘缓存，返回可直接当作 CoverUrl 使用的键。</summary>
     internal static string CacheEmbeddedCover(byte[]? bytes)
     {
         if (bytes == null || bytes.Length == 0) return string.Empty;
@@ -59,7 +58,7 @@ public sealed class ImageCacheService : IDisposable
                 File.WriteAllBytes(file, bytes);
             return key;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return string.Empty;
         }
@@ -336,6 +335,8 @@ public sealed class ImageCacheService : IDisposable
 
     private static string AppendResizeParam(string url, int size)
     {
+        if (url.StartsWith(EmbeddedPrefix, StringComparison.Ordinal))
+            return url;
         if (url.Contains("music.126.net", StringComparison.OrdinalIgnoreCase))
         {
             int idx = url.IndexOf("?param=", StringComparison.OrdinalIgnoreCase);
