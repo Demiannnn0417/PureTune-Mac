@@ -9,8 +9,7 @@ using System.Windows.Media.Imaging;
 namespace CloudLitePlayer.Services;
 
 /// <summary>
-/// Dual-pool bounded LRU RAM cache (tiny thumbnails vs. large covers) + disk cache + in-flight deduplication.
-/// Keeps total image RAM under ~4 MB while making artwork loads fast and responsive.
+/// 三档封面 LRU 缓存。相同封面和尺寸共用一次读取与解码，调用方可独立取消等待。
 /// </summary>
 public sealed class ImageCacheService : IDisposable
 {
@@ -37,7 +36,11 @@ public sealed class ImageCacheService : IDisposable
     /// <summary>封面解码上限：1024px；调用方会按当前屏幕 DPI 放大解码尺寸，保证高分屏下封面锐利。</summary>
     public const int MaxDecodeSize = 1024;
 
-    private readonly ConcurrentDictionary<string, Task<BitmapImage?>> _inFlight = new();
+    private readonly ConcurrentDictionary<string, Lazy<Task<BitmapImage?>>> _inFlight = new();
+    private int _pendingWrites;
+    private readonly HashSet<string> _embeddedFiles = new(StringComparer.OrdinalIgnoreCase);
+    private bool _background;
+    private int _pruning;
     private readonly SemaphoreSlim _decodeGate = new(3, 3);
     private readonly object _lock = new();
 
@@ -99,26 +102,63 @@ public sealed class ImageCacheService : IDisposable
             Timeout = TimeSpan.FromSeconds(6)
         };
         _directHttp.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
-        _ = Task.Run(PruneDiskCacheIfOversized);
+        SchedulePrune();
     }
 
-    /// <summary>后台低优先级修剪封面磁盘缓存：超过 800 张时只清理最久未访问的旧图，长期使用不膨胀磁盘。</summary>
+    // 每批写入后在后台检查，合并并发触发。启动时也清理上次运行留下的缓存。
+    private void SchedulePrune()
+    {
+        if (Interlocked.CompareExchange(ref _pruning, 1, 0) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Interlocked.Exchange(ref _pendingWrites, 0);
+                PruneDiskCacheIfOversized();
+            }
+            finally
+            {
+                Volatile.Write(ref _pruning, 0);
+                if (Volatile.Read(ref _pendingWrites) >= 32) SchedulePrune();
+            }
+        });
+    }
+
     private void PruneDiskCacheIfOversized()
     {
         try
         {
             var files = new DirectoryInfo(_diskCacheDir).GetFiles("*.jpg");
-            if (files.Length <= 800)
-                return;
-
-            Array.Sort(files, (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
-            int removeCount = files.Length - 600;
-            for (int i = 0; i < removeCount; i++)
+            if (files.Length <= 800) return;
+            _embeddedFiles.IntersectWith(files.Select(f => f.Name));
+            var candidates = files.Where(f => !_embeddedFiles.Contains(f.Name) &&
+                f.Name.Length == 24 && f.Name[..20].All(Uri.IsHexDigit)).ToArray();
+            if (candidates.Length <= 800) return;
+            int remaining = candidates.Length;
+            foreach (var file in candidates.OrderBy(f => f.LastWriteTimeUtc))
             {
-                try { files[i].Delete(); } catch { }
+                if (remaining <= 600) break;
+                try
+                {
+                    // 旧版网络封面和本地内嵌封面混存。只能淘汰可重新获取的网络图。
+                    using (var stream = file.OpenRead())
+                    {
+                        string embeddedKey = EmbeddedPrefix + Convert.ToHexString(SHA256.HashData(stream));
+                        if (string.Equals(file.Name, HashKey(embeddedKey) + ".jpg", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _embeddedFiles.Add(file.Name);
+                            remaining--;
+                            continue;
+                        }
+                    }
+                    file.Delete();
+                    remaining--;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
-        catch { }
+        catch (Exception ex) { DiagnosticLogger.Warn("CoverCache", ex.GetType().Name); }
     }
 
     private (Dictionary<string, LinkedListNode<(string Key, BitmapImage Image)>> Map,
@@ -136,8 +176,11 @@ public sealed class ImageCacheService : IDisposable
             return null;
 
         decodeSize = Math.Min(decodeSize, MaxDecodeSize);
-        var cacheKey = $"{AppendResizeParam(url, decodeSize)}#{decodeSize}";
+        return TryGetCachedByKey($"{AppendResizeParam(url, decodeSize)}#{decodeSize}", decodeSize);
+    }
 
+    private BitmapImage? TryGetCachedByKey(string cacheKey, int decodeSize)
+    {
         lock (_lock)
         {
             var (map, lru, _) = SelectPool(decodeSize);
@@ -158,15 +201,16 @@ public sealed class ImageCacheService : IDisposable
 
         decodeSize = Math.Min(decodeSize, MaxDecodeSize);
 
-        var ramHit = TryGetCached(url, decodeSize);
-        if (ramHit != null)
-            return Task.FromResult<BitmapImage?>(ramHit);
-
         var sizedUrl = AppendResizeParam(url, decodeSize);
         var cacheKey = $"{sizedUrl}#{decodeSize}";
+        if (TryGetCachedByKey(cacheKey, decodeSize) is { } ramHit)
+            return Task.FromResult<BitmapImage?>(ramHit);
 
         // Deduplicate concurrent requests for the same cover
-        var task = _inFlight.GetOrAdd(cacheKey, _ => FetchAndDecodeCoreAsync(sizedUrl, cacheKey, decodeSize));
+        if (ct.IsCancellationRequested) return Task.FromCanceled<BitmapImage?>(ct);
+        // 先登记再执行，避免同步完成时 finally 先于字典插入，永久保留失败任务。
+        var task = _inFlight.GetOrAdd(cacheKey, key =>
+            new Lazy<Task<BitmapImage?>>(() => FetchAndDecodeCoreAsync(sizedUrl, key, decodeSize))).Value;
         return ct.CanBeCanceled ? task.WaitAsync(ct) : task;
     }
 
@@ -174,39 +218,47 @@ public sealed class ImageCacheService : IDisposable
     {
         try
         {
+            // 另一个并发请求可能已在首次查询和 GetOrAdd 之间完成。
+            if (TryGetCachedByKey(cacheKey, decodeSize) is { } ready) return ready;
             bool embedded = sizedUrl.StartsWith(EmbeddedPrefix, StringComparison.Ordinal);
             var diskFile = Path.Combine(_diskCacheDir, $"{HashKey(embedded ? sizedUrl : cacheKey)}.jpg");
-            byte[]? bytes = null;
-
+            BitmapImage? bmp = null;
             if (File.Exists(diskFile))
             {
-                try { bytes = await File.ReadAllBytesAsync(diskFile); }
-                catch { bytes = null; }
+                // 先取得解码名额再开文件，避免队列中同时堆积整批原图。
+                await _decodeGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    bmp = await Task.Run(() =>
+                    {
+                        using var stream = File.OpenRead(diskFile);
+                        return DecodeStream(stream, decodeSize);
+                    }).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
+                finally { _decodeGate.Release(); }
             }
 
-            if (bytes == null || bytes.Length == 0)
+            if (bmp == null)
             {
                 if (embedded) return null;
-                bytes = await DownloadWithRetryAsync(sizedUrl);
-                if (bytes == null || bytes.Length == 0)
-                    return null;
+                var bytes = await DownloadWithRetryAsync(sizedUrl).ConfigureAwait(false);
+                if (bytes == null || bytes.Length == 0) return null;
+                await _decodeGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    bmp = await Task.Run(() => DecodeBitmap(bytes, decodeSize)).ConfigureAwait(false);
+                }
+                finally { _decodeGate.Release(); }
                 _ = SaveToDiskAsync(diskFile, bytes);
-            }
-
-            await _decodeGate.WaitAsync().ConfigureAwait(false);
-            BitmapImage bmp;
-            try
-            {
-                bmp = await Task.Run(() => DecodeBitmap(bytes, decodeSize)).ConfigureAwait(false);
-            }
-            finally
-            {
-                _decodeGate.Release();
             }
             lock (_lock)
             {
                 var (map, lru, limit) = SelectPool(decodeSize);
 
+                // 后台只保留一张高清封面供任务栏和恢复窗口复用。
+                if (_background && decodeSize <= 360) return bmp;
+                if (_background) limit = 1;
                 if (!map.ContainsKey(cacheKey))
                 {
                     var node = lru.AddFirst((cacheKey, bmp));
@@ -309,22 +361,57 @@ public sealed class ImageCacheService : IDisposable
 
     private static BitmapImage DecodeBitmap(byte[] bytes, int decodeSize)
     {
+        using var stream = new CoverStream(bytes);
+        return DecodeStream(stream, decodeSize);
+    }
+
+    // BitmapImage 冻结后仍引用 StreamSource。OnLoad 完成即可断开原图数组，
+    // 普通 MemoryStream.Dispose() 仍会保留内部字节数组。
+    private sealed class CoverStream : Stream
+    {
+        private MemoryStream? _inner;
+        public CoverStream(byte[] bytes) => _inner = new MemoryStream(bytes, writable: false);
+        private MemoryStream Inner => _inner ?? throw new ObjectDisposedException(nameof(CoverStream));
+        public override bool CanRead => _inner != null;
+        public override bool CanSeek => _inner != null;
+        public override bool CanWrite => false;
+        public override long Length => Inner.Length;
+        public override long Position { get => Inner.Position; set => Inner.Position = value; }
+        public override int Read(byte[] buffer, int offset, int count) => Inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => Inner.Read(buffer);
+        public override long Seek(long offset, SeekOrigin origin) => Inner.Seek(offset, origin);
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _inner?.Dispose();
+            _inner = null;
+            base.Dispose(disposing);
+        }
+    }
+
+    private static BitmapImage DecodeStream(Stream stream, int decodeSize)
+    {
         var bmp = new BitmapImage();
-        using var ms = new MemoryStream(bytes);
         bmp.BeginInit();
         bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
         bmp.CacheOption = BitmapCacheOption.OnLoad;
         bmp.DecodePixelWidth = decodeSize;
-        bmp.StreamSource = ms;
+        bmp.StreamSource = stream;
         bmp.EndInit();
         bmp.Freeze();
         return bmp;
     }
 
-    private static async Task SaveToDiskAsync(string path, byte[] bytes)
+    private async Task SaveToDiskAsync(string path, byte[] bytes)
     {
-        try { await File.WriteAllBytesAsync(path, bytes); }
-        catch { }
+        try
+        {
+            await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
+            if (Interlocked.Increment(ref _pendingWrites) >= 32) SchedulePrune();
+        }
+        catch (Exception ex) { DiagnosticLogger.Warn("CoverWrite", ex.GetType().Name); }
     }
 
     private static string HashKey(string input)
@@ -354,18 +441,21 @@ public sealed class ImageCacheService : IDisposable
         return url;
     }
 
-    /// <summary>
-    /// 最小化时把大封面池整个丢掉（小缩略图留着，恢复窗口时列表不闪白）。
-    /// 大封面是 RAM 里最大的一块，重进歌词页/切歌时从磁盘缓存重建，代价很低。
-    /// </summary>
-    public void ClearLargePool()
+    // 视图仍持有正在展示的位图；清除额外的强引用不改变分辨率或可见内容。
+    public void SetBackgroundMode(bool background, BitmapImage? current)
     {
         lock (_lock)
         {
+            _background = background;
+            if (!background) return;
+            _smallMap.Clear();
+            _smallLru.Clear();
             _mediumMap.Clear();
             _mediumLru.Clear();
+            var keep = _largeLru.FirstOrDefault(entry => ReferenceEquals(entry.Image, current));
             _largeMap.Clear();
             _largeLru.Clear();
+            if (keep.Key != null) _largeMap[keep.Key] = _largeLru.AddFirst(keep);
         }
     }
 

@@ -73,10 +73,36 @@ public static class AsyncImage
     {
         if (d is not Image img)
             return;
+        img.DpiChanged -= OnImageDpiChanged;
+        img.Loaded -= OnImageLoaded;
+        if (e.NewValue is string { Length: > 0 })
+        {
+            img.DpiChanged += OnImageDpiChanged;
+            img.Loaded += OnImageLoaded;
+        }
         LoadImageForElement(img, e.NewValue as string);
     }
 
-    private static async void LoadImageForElement(Image img, string? url)
+    private static void OnImageLoaded(object sender, RoutedEventArgs e)
+    {
+        var img = (Image)sender;
+        if (img.GetValue(ActiveCtsProperty) == null)
+            RefreshResolution(img);
+    }
+
+    private static void OnImageDpiChanged(object sender, DpiChangedEventArgs e)
+    {
+        if (sender is Image img && img.IsLoaded) RefreshResolution(img);
+    }
+
+    private static void RefreshResolution(Image img)
+    {
+        if (img.Source is BitmapSource source && source.PixelWidth >= GetDpiDecodeSize(img, GetDecodeSize(img)))
+            return;
+        LoadImageForElement(img, GetUrl(img), keepCurrent: true);
+    }
+
+    private static async void LoadImageForElement(Image img, string? url, bool keepCurrent = false)
     {
         if (CacheService == null)
             return;
@@ -108,8 +134,8 @@ public static class AsyncImage
             return;
         }
 
-        // Clear stale recycled image immediately so wrong cover never flashes
-        img.Source = null;
+        // 跨屏时保留旧图直到高清图就绪，虚拟化换行时立即清空旧图。
+        if (!keepCurrent) img.Source = null;
 
         var cts = new CancellationTokenSource();
         img.SetValue(ActiveCtsProperty, cts);
@@ -119,7 +145,10 @@ public static class AsyncImage
             var bmp = await CacheService.GetImageAsync(url, decodeSize, cts.Token);
             if (!cts.IsCancellationRequested && bmp != null && GetUrl(img) == url && GetDecodeSize(img) == size)
             {
-                EnqueueCommit(img, url, size, bmp);
+                if (keepCurrent && img.Source != null)
+                    img.Source = bmp;
+                else
+                    EnqueueCommit(img, url, size, bmp);
             }
         }
         catch (OperationCanceledException) { }
@@ -160,6 +189,11 @@ public static class AsyncImage
             if (!img.IsLoaded || GetUrl(img) != url || GetDecodeSize(img) != size)
                 continue;
 
+            if (bmp.PixelWidth < GetDpiDecodeSize(img, size))
+            {
+                RefreshResolution(img);
+                continue;
+            }
             img.Source = bmp;
             if (size > 80 && img.IsVisible)
             {

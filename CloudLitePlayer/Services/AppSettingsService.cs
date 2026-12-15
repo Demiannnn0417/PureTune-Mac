@@ -7,7 +7,7 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.2.1";
+    public const string CurrentAppVersion = "1.2.2";
 
     public string LastSeenVersion { get; set; } = string.Empty;
     // RosePaper (默认绯红浅白), Porcelain, WarmSand, Carbon, PureBlack, Dynamic
@@ -72,6 +72,14 @@ public class AppSettings
     public double DesktopLyricsImmersiveHeight { get; set; } = 360.0;
     public double? DesktopLyricsLeft { get; set; }
     public double? DesktopLyricsTop { get; set; }
+
+    // 其余字段均为值类型或字符串。后台序列化只读快照，不访问 UI 线程正在修改的对象。
+    internal AppSettings Snapshot()
+    {
+        var snapshot = (AppSettings)MemberwiseClone();
+        snapshot.LastTrack = LastTrack?.Snapshot();
+        return snapshot;
+    }
 }
 
 /// <summary>用于持久化“上次播放曲目”的精简快照（JSON 体积 < 400B）。</summary>
@@ -93,6 +101,8 @@ public class SavedTrackSnapshot
     public string CoverUrl { get; set; } = string.Empty;
     public long DurationMs { get; set; }
     public int Fee { get; set; }
+
+    internal SavedTrackSnapshot Snapshot() => (SavedTrackSnapshot)MemberwiseClone();
 
     public static SavedTrackSnapshot FromTrack(TrackItem t) => new()
     {
@@ -224,45 +234,65 @@ public static class AppSettingsService
         return new AppSettings();
     }
 
-    private static readonly object _saveLock = new();
+    private static readonly object SaveLock = new();
+    private static readonly object PendingLock = new();
+    private static AppSettings? _pendingSettings;
+    private static bool _writerRunning;
 
     public static void Save(AppSettings settings)
     {
-        try
+        lock (SaveLock)
         {
-            string json = JsonSerializer.Serialize(settings);
-            lock (_saveLock)
-            {
-                var dir = Path.GetDirectoryName(SettingsPath);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
-                File.WriteAllText(SettingsPath, json);
-            }
+            // 退出时的同步保存优先，旧的排队快照不得覆盖它。
+            lock (PendingLock) _pendingSettings = null;
+            WriteSettings(settings);
         }
-        catch { }
     }
 
     public static void SaveAsync(AppSettings settings)
     {
+        lock (PendingLock)
+        {
+            _pendingSettings = settings.Snapshot();
+            if (_writerRunning) return;
+            _writerRunning = true;
+        }
+        _ = Task.Run(() =>
+        {
+            while (true)
+            {
+                lock (SaveLock)
+                {
+                    AppSettings next;
+                    lock (PendingLock)
+                    {
+                        if (_pendingSettings == null)
+                        {
+                            _writerRunning = false;
+                            return;
+                        }
+                        next = _pendingSettings;
+                        _pendingSettings = null;
+                    }
+                    WriteSettings(next);
+                }
+            }
+        });
+    }
+
+    private static void WriteSettings(AppSettings settings)
+    {
+        string staging = SettingsPath + ".tmp";
         try
         {
-            string json = JsonSerializer.Serialize(settings);
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    lock (_saveLock)
-                    {
-                        var dir = Path.GetDirectoryName(SettingsPath);
-                        if (!string.IsNullOrEmpty(dir))
-                            Directory.CreateDirectory(dir);
-                        File.WriteAllText(SettingsPath, json);
-                    }
-                }
-                catch { }
-            });
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllBytes(staging, JsonSerializer.SerializeToUtf8Bytes(settings));
+            File.Move(staging, SettingsPath, overwrite: true);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Warn("Settings", ex.GetType().Name);
+        }
     }
 
     private static readonly string LastQueuePath = Path.Combine(

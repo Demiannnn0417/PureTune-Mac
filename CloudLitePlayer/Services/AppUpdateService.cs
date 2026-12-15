@@ -16,6 +16,12 @@ public sealed record ReleaseUpdateInfo(
     string? AssetFileName,
     long AssetSizeBytes);
 
+public sealed record UpdateDownloadProgress(
+    long DownloadedBytes,
+    long TotalBytes,
+    double SpeedBytesPerSec,
+    string SourceLabel);
+
 /// <summary>
 /// 检查 GitHub 仓库（i-han9/PureTune）最新 Release，支持一键下载并自动替换重启。
 /// </summary>
@@ -112,10 +118,26 @@ public static class AppUpdateService
         return cleaned;
     }
 
+    private static (string Label, string Url)[] BuildDownloadCandidates(string githubUrl)
+    {
+        if (!githubUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+            return [("官方直连", githubUrl)];
+
+        // 优先走国内公益加速镜像（连接超时 8 秒自动切换下一节点），全部失败后回退 GitHub 官方直连
+        return
+        [
+            ("国内加速镜像 1", $"https://gh-proxy.com/{githubUrl}"),
+            ("国内加速镜像 2", $"https://ghfast.top/{githubUrl}"),
+            ("国内加速镜像 3", $"https://ghproxy.net/{githubUrl}"),
+            ("GitHub 官方直连", githubUrl)
+        ];
+    }
+
     public static async Task<string> DownloadAssetAsync(
         string downloadUrl,
         string fileName,
-        IProgress<(long Downloaded, long Total)>? progress,
+        IProgress<UpdateDownloadProgress>? progress,
+        long expectedSizeBytes = 0,
         CancellationToken ct = default)
     {
         string updateDir = Path.Combine(Path.GetTempPath(), "PureTune_Update");
@@ -125,55 +147,92 @@ public static class AppUpdateService
         string destPath = Path.Combine(updateDir, safeName);
         string tmpPath = destPath + ".downloading";
 
-        using var dlClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        dlClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PureTune", AppSettings.CurrentAppVersion));
+        var candidates = BuildDownloadCandidates(downloadUrl);
+        Exception? lastError = null;
 
-        using var resp = await dlClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
-
-        long totalBytes = resp.Content.Headers.ContentLength ?? -1;
-        await using (var src = await resp.Content.ReadAsStreamAsync(ct))
-        await using (var dst = File.Create(tmpPath))
+        foreach (var (label, candidateUrl) in candidates)
         {
-            var buffer = new byte[81920];
-            long downloaded = 0;
-            int read;
-            long lastReportTicks = 0;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                downloaded += read;
-                long now = Environment.TickCount64;
-                if (now - lastReportTicks >= 120 || read == 0)
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                progress?.Report(new UpdateDownloadProgress(0, expectedSizeBytes > 0 ? expectedSizeBytes : -1, 0, $"正在连接 {label}..."));
+
+                using var dlClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+                dlClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PureTune", AppSettings.CurrentAppVersion));
+
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(TimeSpan.FromSeconds(8));
+                using var resp = await dlClient.GetAsync(candidateUrl, HttpCompletionOption.ResponseHeadersRead, connectCts.Token);
+                resp.EnsureSuccessStatusCode();
+
+                long totalBytes = resp.Content.Headers.ContentLength ?? (expectedSizeBytes > 0 ? expectedSizeBytes : -1);
+                await using (var src = await resp.Content.ReadAsStreamAsync(ct))
+                await using (var dst = File.Create(tmpPath))
                 {
-                    lastReportTicks = now;
-                    progress?.Report((downloaded, totalBytes));
+                    var buffer = new byte[81920];
+                    long downloaded = 0;
+                    long lastReportTicks = Environment.TickCount64;
+                    long lastReportBytes = 0;
+                    double smoothedSpeed = 0;
+
+                    while (true)
+                    {
+                        using var chunkCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        chunkCts.CancelAfter(TimeSpan.FromSeconds(15));
+                        int read = await src.ReadAsync(buffer, chunkCts.Token);
+                        if (read <= 0)
+                            break;
+
+                        await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                        downloaded += read;
+
+                        long now = Environment.TickCount64;
+                        long elapsedMs = now - lastReportTicks;
+                        if (elapsedMs >= 120)
+                        {
+                            double instSpeed = (downloaded - lastReportBytes) * 1000.0 / Math.Max(1, elapsedMs);
+                            smoothedSpeed = smoothedSpeed <= 0 ? instSpeed : (smoothedSpeed * 0.65 + instSpeed * 0.35);
+                            lastReportTicks = now;
+                            lastReportBytes = downloaded;
+                            progress?.Report(new UpdateDownloadProgress(downloaded, totalBytes, smoothedSpeed, label));
+                        }
+                    }
+                    progress?.Report(new UpdateDownloadProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded, smoothedSpeed, label));
                 }
+
+                // 完整性校验：防止镜像站返回错误 HTML 页或截断文件
+                var fi = new FileInfo(tmpPath);
+                if (expectedSizeBytes > 0 && Math.Abs(fi.Length - expectedSizeBytes) > 4096)
+                    throw new InvalidDataException($"文件大小校验不匹配（{fi.Length} / {expectedSizeBytes}）");
+
+                if (destPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (fi.Length < 1024 * 1024)
+                        throw new InvalidDataException("下载的安装包体积异常");
+                    byte[] header = new byte[2];
+                    using (var fs = File.OpenRead(tmpPath))
+                        _ = fs.Read(header, 0, 2);
+                    if (header[0] != (byte)'M' || header[1] != (byte)'Z')
+                        throw new InvalidDataException("下载文件不是有效的 Windows 可执行程序");
+                }
+
+                File.Move(tmpPath, destPath, overwrite: true);
+                return destPath;
             }
-            progress?.Report((downloaded, totalBytes));
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+            }
         }
 
-        // 基本完整性检查：EXE 必须以 MZ 开头且大于 1MB
-        if (destPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            var fi = new FileInfo(tmpPath);
-            if (fi.Length < 1024 * 1024)
-            {
-                try { File.Delete(tmpPath); } catch { }
-                throw new InvalidDataException("下载的安装包体积异常，已中止替换");
-            }
-            byte[] header = new byte[2];
-            using (var fs = File.OpenRead(tmpPath))
-                _ = fs.Read(header, 0, 2);
-            if (header[0] != (byte)'M' || header[1] != (byte)'Z')
-            {
-                try { File.Delete(tmpPath); } catch { }
-                throw new InvalidDataException("下载文件不是有效的 Windows 可执行程序");
-            }
-        }
-
-        File.Move(tmpPath, destPath, overwrite: true);
-        return destPath;
+        throw lastError ?? new HttpRequestException("所有更新镜像节点均连接失败");
     }
 
     /// <summary>
