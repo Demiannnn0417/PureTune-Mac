@@ -199,7 +199,7 @@ public sealed partial class MainWindow : Window
         AppTheme.Apply(_settings.ThemePreset);
         _currentActualQuality = GetPreferredQuality(_activeSource);
 
-        Title = "PureTune";
+        Title = "PureTune for Mac";
         Width = 1260;
         Height = 800;
         MinWidth = 1040;
@@ -510,8 +510,8 @@ public sealed partial class MainWindow : Window
         brandRow.Children.Add(logo);
         if (!collapsed)
         {
-            var brandText = Ui.Text("PureTune", 19, FontWeight.Bold, Ui.B(t.TextPrimary));
-            brandText.Margin = new Thickness(10, 0, 0, 0);
+            var brandText = Ui.Text("PureTune for Mac", 17, FontWeight.Bold, Ui.B(t.TextPrimary));
+            brandText.Margin = new Thickness(8, 0, 0, 0);
             brandText.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(brandText, 1);
             brandRow.Children.Add(brandText);

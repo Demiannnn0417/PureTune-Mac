@@ -22,7 +22,7 @@ public sealed class DesktopLyricsWindow : Window
     public DesktopLyricsWindow(MainWindow owner)
     {
         _owner = owner;
-        Title = "PureTune 桌面歌词";
+        Title = "PureTune for Mac 桌面歌词";
         SystemDecorations = SystemDecorations.None;
         ShowInTaskbar = false;
         CanResize = false;
@@ -226,7 +226,7 @@ public sealed class DesktopLyricsWindow : Window
         if (_owner.CurrentTrack == null)
         {
             if (_titleText != null) _titleText.Text = "桌面歌词 · 拖动可移动";
-            _currentText.Text = "PureTune · 播放一首歌开始显示歌词";
+            _currentText.Text = "PureTune for Mac · 播放一首歌开始显示歌词";
             if (_prevText != null) _prevText.Text = string.Empty;
             if (_nextText != null) _nextText.Text = string.Empty;
             if (_transText != null) _transText.Text = string.Empty;

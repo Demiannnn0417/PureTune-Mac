@@ -24,7 +24,7 @@ public readonly record struct MacDownloadProgress(long BytesReceived, long Total
 public sealed class MacUpdateService : IDisposable
 {
     public const string RepoOwner = "Demiannnn0417";
-    public const string RepoName = "puretune";
+    public const string RepoName = "PureTune-for-Mac";
 
     private readonly HttpClient _http;
 
@@ -43,7 +43,7 @@ public sealed class MacUpdateService : IDisposable
         // Per-request timeouts are applied below; the client-wide timeout is disabled so a large DMG
         // download is not aborted after 20 seconds on slower connections.
         _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "PureTune-macOS-Updater");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "PureTune-for-Mac-Updater");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/vnd.github+json");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
     }
@@ -75,7 +75,7 @@ public sealed class MacUpdateService : IDisposable
             if (name.Contains("sha256") || name.EndsWith(".sig", StringComparison.Ordinal)) continue;
 
             int score = 0;
-            bool mentionsMac = name.Contains("macos") || name.Contains("mac-") || name.Contains("darwin") || name.Contains("osx");
+            bool mentionsMac = name.Contains("mac") || name.Contains("darwin") || name.Contains("osx");
             bool arm = name.Contains("arm64") || name.Contains("aarch64");
             bool x64 = name.Contains("x64") || name.Contains("x86_64") || name.Contains("intel");
             bool universal = name.Contains("universal");

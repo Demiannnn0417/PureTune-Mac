@@ -271,7 +271,7 @@ public sealed partial class MainWindow
         var bottomBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Height = 30 };
         var hintLeft = Ui.Text("空格 播放/暂停  ·  ←/→ 切歌  ·  L 歌词  ·  F11 全屏", 11, fg: AppTheme.Brush(AppTheme.C("#80FFFFFF")));
         bottomBar.Children.Add(hintLeft);
-        var bottomRight = Ui.Row(8, Ui.Text("PureTune · 沉浸歌词", 11, fg: AppTheme.Brush(AppTheme.C("#66FFFFFF"))));
+        var bottomRight = Ui.Row(8, Ui.Text("PureTune for Mac · 沉浸歌词", 11, fg: AppTheme.Brush(AppTheme.C("#66FFFFFF"))));
         bottomRight.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetColumn(bottomRight, 2);
         bottomBar.Children.Add(bottomRight);

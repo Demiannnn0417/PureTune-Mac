@@ -8,11 +8,11 @@ cd "$ROOT"
 if command -v swiftc >/dev/null 2>&1; then
   ./scripts/build-native.sh
 else
-  echo "swiftc not found; reusing bundled PureTune.Mac/Native/libPureTuneNative.dylib"
+  echo "swiftc not found; reusing bundled PureTuneForMac/Native/libPureTuneNative.dylib"
 fi
 
-echo "==> Building PureTune.Mac (Release)"
-"$DOTNET_BIN" build PureTune.Mac/PureTune.Mac.csproj -c Release
+echo "==> Building PureTuneForMac (Release)"
+"$DOTNET_BIN" build PureTuneForMac/PureTuneForMac.csproj -c Release
 
 echo "==> Running ProtocolChecks"
 TMP_DATA="$(mktemp -d)"

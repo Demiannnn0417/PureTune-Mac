@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         try
         {
             var menu = new NativeMenu();
-            menu.Add(Item("显示 PureTune", () => RestoreFromTray()));
+            menu.Add(Item("显示 PureTune for Mac", () => RestoreFromTray()));
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(Item("播放 / 暂停", () => _ = TogglePlayPauseAsync()));
             menu.Add(Item("上一首", () => _ = PreviousTrackAsync()));
@@ -80,13 +80,13 @@ public sealed partial class MainWindow
             menu.Add(Item("歌词页", () => { RestoreFromTray(); if (!_isLyricsOpen) OpenLyricsView(); }));
             menu.Add(Item("设置…", () => { RestoreFromTray(); OpenSettings(); }));
             menu.Add(new NativeMenuItemSeparator());
-            menu.Add(Item("退出 PureTune", () => QuitApplication()));
+            menu.Add(Item("退出 PureTune for Mac", () => QuitApplication()));
 
             var icon = new WindowIcon(AssetLocator.Open("tray.png"));
             _trayIcon = new TrayIcon
             {
                 Icon = icon,
-                ToolTipText = "PureTune — 轻量原生音乐播放器",
+                ToolTipText = "PureTune for Mac — 轻量原生音乐播放器",
                 Menu = menu,
                 IsVisible = true
             };
@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         {
             if (_currentTrack == null)
             {
-                MacNative.UpdateNowPlaying("PureTune", "轻量原生音乐播放器", string.Empty, 0, 0, false, null);
+                MacNative.UpdateNowPlaying("PureTune for Mac", "轻量原生音乐播放器", string.Empty, 0, 0, false, null);
                 return;
             }
             double duration = Math.Max(0, EffectiveDuration().TotalSeconds);
