@@ -12,7 +12,7 @@ dotnet run --project tests/CoreChecks/CoreChecks.csproj -c Release
 ```
 
 - **ProtocolChecks**：链接 `PureTune.Core`，使用内存 HTTP 处理器及注入的 DNS、连接工厂，覆盖七档网易云音质、EAPI 加密载荷和 PC 身份、经典接口实际发送的码率顺序、服务端降档、试听与限流、5xx 有限回退、超时与主动取消、二维码候选会话隔离及登录票据、资料刷新与会话轮换、歌单创建/编辑协议、QQ 直链每次重新申请 vkey，以及音频域名、地址、连接与逐跳重定向校验。检查不访问真实音乐服务或账号。
-- **CoreChecks**（32 项）：覆盖 macOS 数据目录、设置与队列 JSON 持久化、LRC / YRC 解析、本地曲库导入/移除/同名歌词、应用内更新服务（版本解析、按芯片选择 DMG、Release API / HTML 回退、下载与 SHA-256 校验）、BASS + CoreAudio 本地 WAV 播放（初始化、播放进度、暂停/恢复、队列身份）以及 **CoreAudio Hog Mode 独占输出**（获取独占、独占期间播放继续推进、释放后恢复）。需要可用的 CoreAudio 输出设备。
+- **CoreChecks**（34 项）：覆盖 macOS 数据目录、设置与队列 JSON 持久化、LRC / YRC 解析、本地曲库导入/移除/同名歌词、应用内更新服务（版本解析、按芯片选择 DMG、Release API / HTML 回退、加速镜像回退、`.sha256` 伴随校验、下载与摘要校验）、BASS + CoreAudio 本地 WAV 播放（初始化、播放进度、暂停/恢复、队列身份）以及 **CoreAudio Hog Mode 独占输出**（获取独占、独占期间播放继续推进、释放后恢复）。需要可用的 CoreAudio 输出设备。
 
 可选的界面工具：
 
