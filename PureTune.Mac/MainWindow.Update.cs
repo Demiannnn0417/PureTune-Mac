@@ -289,7 +289,10 @@ public sealed partial class MainWindow
         string scriptPath = Path.Combine(updatesDir, "apply-update.sh");
         string logPath = Path.Combine(updatesDir, "apply-update.log");
         File.WriteAllText(scriptPath, UpdateHelperScript, new UTF8Encoding(false));
-        try { File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+        }
         try
         {
             var psi = new ProcessStartInfo

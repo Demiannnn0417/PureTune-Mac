@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using CloudLitePlayer.Models;
 using CloudLitePlayer.Services;
 
@@ -718,17 +719,17 @@ public sealed partial class MainWindow
         IEnumerable<Control> actions, string placeholderIcon = Icons.Note)
     {
         var t = AppTheme.Current;
-        double size = 170;
+        double size = 156;
         var cover = Ui.Cover(coverUrl, size, 18, placeholderIcon);
         cover.BoxShadow = Ui.Shadow(t.IsDark ? (byte)90 : (byte)40, 34, 14);
 
         var badgePill = Ui.Pill(badge, t.AccentSoft, t.Accent, 11, 22, 10);
         badgePill.HorizontalAlignment = HorizontalAlignment.Left;
-        var titleText = Ui.Text(title, 28, FontWeight.Bold, Ui.B(t.TextPrimary), wrap: true, maxLines: 2, lineHeight: 34);
+        var titleText = Ui.Text(title, 26, FontWeight.Bold, Ui.B(t.TextPrimary), wrap: true, maxLines: 2, lineHeight: 32);
         var subText = Ui.Text(subtitle, 13, FontWeight.Medium, Ui.B(t.TextSecondary), wrap: true, maxLines: 2);
         var descText = Ui.Text(description, 12.5, fg: Ui.B(t.TextMuted), wrap: true, maxLines: 3, lineHeight: 19);
 
-        var info = new StackPanel { Orientation = Orientation.Vertical, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        var info = new StackPanel { Orientation = Orientation.Vertical, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(badgePill);
         info.Children.Add(titleText);
         if (!string.IsNullOrWhiteSpace(subtitle)) info.Children.Add(subText);
@@ -737,12 +738,12 @@ public sealed partial class MainWindow
         foreach (var a in actions) actionRow.Children.Add(a);
         info.Children.Add(actionRow);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 24 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 20 };
         grid.Children.Add(cover);
         info.Margin = new Thickness(4, 0, 0, 0);
         Grid.SetColumn(info, 1);
         grid.Children.Add(info);
-        return new Border { Child = grid, Margin = new Thickness(28, 8, 28, 12) };
+        return new Border { Child = grid, Margin = new Thickness(28, 4, 28, 8) };
     }
 
     private List<Control> BuildDefaultHeaderActions()
@@ -986,7 +987,6 @@ public sealed partial class MainWindow
         if (info.Albums.Count > 0)
         {
             var albumStack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 0, Margin = new Thickness(28, 4, 28, 8) };
-            albumStack.Children.Add(Ui.SectionTitle("专辑", $"{info.Albums.Count} 张"));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
             foreach (var al in info.Albums.Take(10))
             {
@@ -1001,8 +1001,9 @@ public sealed partial class MainWindow
                 } };
                 row.Children.Add(card);
             }
-            var albumScroller = new ScrollViewer { Content = row, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            var albumScroller = new ScrollViewer { Content = row, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 0, 0, 4) };
             RegisterScroller(albumScroller);
+            albumStack.Children.Add(Ui.SectionTitle("专辑", $"{info.Albums.Count} 张", ScrollButtons(albumScroller)));
             albumStack.Children.Add(albumScroller);
             scrollStack.Children.Add(albumStack);
         }
@@ -1073,6 +1074,7 @@ public sealed partial class MainWindow
     private string _filterText = string.Empty;
     private bool _emptyTracksVisible;
     private string _emptyTracksText = "这里还没有歌曲";
+    private DispatcherTimer? _filterTimer;
 
     private void SetFixedContent(Control content)
     {
@@ -1092,6 +1094,8 @@ public sealed partial class MainWindow
         _emptyTracksText = emptyText;
         _emptyTracksVisible = _currentTracks.Count == 0;
 
+        _filterTimer?.Stop();
+        _filterTimer = null;
         _trackList = new ListBox
         {
             Classes = { "plain" },
@@ -1155,7 +1159,16 @@ public sealed partial class MainWindow
             if (_trackList == null) return;
             _filterText = _filterBox.Text ?? string.Empty;
             clear.IsVisible = _filterText.Length > 0;
-            ApplyTrackFilter();
+            // Debounce rapid typing so the virtualized list is not rebuilt on every keystroke.
+            _filterTimer?.Stop();
+            _filterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+            _filterTimer.Tick += (_, _) =>
+            {
+                _filterTimer?.Stop();
+                if (_settingsTab == " ") return;
+                ApplyTrackFilter();
+            };
+            _filterTimer.Start();
         };
         clear.IsVisible = _filterText.Length > 0;
         return bar;
@@ -1200,14 +1213,18 @@ public sealed partial class MainWindow
         };
     }
 
-    private bool IsCurrentTrack(TrackItem track) =>
-        _currentTrack != null && _currentTrack.Source == track.Source &&
+    private bool IsCurrentTrack(TrackItem? track) =>
+        track != null && _currentTrack != null && _currentTrack.Source == track.Source &&
         (track.Source == MusicSource.QQ
-            ? _currentTrack.ExternalId == track.ExternalId
+            ? string.Equals(_currentTrack.ExternalId, track.ExternalId, StringComparison.Ordinal)
             : _currentTrack.Id == track.Id);
 
-    private Control BuildTrackRow(TrackItem track)
+    private Control BuildTrackRow(TrackItem? track)
     {
+        // Avalonia's virtualizing ListBox recycles ContentPresenters by publishing a null Content while the
+        // data template is still attached; the template can therefore be invoked with null. Return a
+        // same-height placeholder instead of dereferencing it (this was the cause of the scrolling crash).
+        if (track is null) return new Border { Height = 58, IsHitTestVisible = false };
         var t = AppTheme.Current;
         bool isCurrent = IsCurrentTrack(track);
 
@@ -1330,6 +1347,7 @@ public sealed partial class MainWindow
 
     private void PlayTrackFromCurrentList(TrackItem track)
     {
+        if (track == null) return;
         var list = _currentTracks.ToList();
         int idx = list.FindIndex(x => ReferenceEquals(x, track));
         if (idx < 0) idx = 0;
@@ -1338,6 +1356,7 @@ public sealed partial class MainWindow
 
     private void ShowTrackMenu(Control anchor, TrackItem track)
     {
+        if (anchor == null || track == null) return;
         var items = new List<MenuItem>();
         items.Add(Ui.Menu("下一首播放", () =>
         {

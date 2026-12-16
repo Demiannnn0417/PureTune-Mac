@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CloudLitePlayer.Models;
 using CloudLitePlayer.Services;
 using PureTune.Mac.Services;
@@ -326,6 +327,8 @@ public sealed partial class MainWindow
 
     private void SetContent(Control content)
     {
+        _filterTimer?.Stop();
+        _filterTimer = null;
         _glassDirty = true;
         _fixedHost.Content = null;
         _fixedHost.IsVisible = false;
@@ -403,34 +406,34 @@ public sealed partial class MainWindow
 
         if (_discoverPlaylists.Count > 0)
         {
-            root.Children.Add(Ui.SectionTitle("今日为你推荐", "根据你的口味实时更新"));
-            root.Children.Add(HorizontalCardScroll(_discoverPlaylists.Select(pl => PlaylistCard(pl)).ToList()));
+            root.Children.Add(CardSection("今日为你推荐", "根据你的口味实时更新", _discoverPlaylists.Select(pl => PlaylistCard(pl)).ToList()));
         }
 
         if (_discoverRow2.Count > 0)
         {
             var shuffle = Ui.LabeledButton("换一批", Icons.Refresh, () => _ = ShuffleDiscoverAsync(), height: 32);
-            root.Children.Add(Ui.SectionTitle("精选歌单", _activeSource == MusicSource.QQ ? "QQ 音乐精选推荐" : "网易云音乐热门精选", shuffle));
-            root.Children.Add(HorizontalCardScroll(_discoverRow2.Select(pl => PlaylistCard(pl)).ToList()));
+            root.Children.Add(CardSection("精选歌单", _activeSource == MusicSource.QQ ? "QQ 音乐精选推荐" : "网易云音乐热门精选",
+                _discoverRow2.Select(pl => PlaylistCard(pl)).ToList(), shuffle));
         }
 
         if (_topLists.Count > 0)
         {
-            root.Children.Add(Ui.SectionTitle("官方排行榜", "网易云音乐权威榜单"));
-            root.Children.Add(HorizontalCardScroll(_topLists.Select(pl => ChartCard(pl)).ToList()));
+            root.Children.Add(CardSection("官方排行榜", "网易云音乐权威榜单", _topLists.Select(pl => ChartCard(pl)).ToList()));
         }
 
         if (_newSongs.Count > 0)
         {
             root.Children.Add(Ui.SectionTitle("新歌速递", _activeSource == MusicSource.QQ ? "刚刚发布的热门新歌" : "为你精选的新鲜发行"));
-            var grid = new UniformGrid { Columns = 5, Margin = new Thickness(0, 2, 0, 0) };
+            // WrapPanel wraps to 4 cards on narrow windows and up to 6 on wide windows instead of a fixed
+            // 5-column grid that used to force horizontal overflow at the minimum window width.
+            var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
             foreach (var song in _newSongs.Take(10))
             {
                 var card = TrackCard(song, _newSongs, "新歌速递");
-                card.Margin = new Thickness(0, 0, 14, 16);
-                grid.Children.Add(card);
+                card.Margin = new Thickness(0, 0, 12, 16);
+                wrap.Children.Add(card);
             }
-            root.Children.Add(grid);
+            root.Children.Add(wrap);
         }
 
         var footer = Ui.Muted($"数据来自{(_activeSource == MusicSource.QQ ? " QQ 音乐" : "网易云音乐")} · 仅用于个人学习与音乐播放 · 在 macOS 上使用 BASS 无缝音频引擎", 11);
@@ -568,12 +571,53 @@ public sealed partial class MainWindow
         var sv = new ScrollViewer
         {
             Content = panel,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            // Trackpad horizontal swipes still work, while the noisy permanent scrollbar strip is hidden;
+            // section headers provide explicit left/right buttons instead.
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Margin = new Thickness(0, 0, 0, 2)
         };
         RegisterScroller(sv);
         return sv;
+    }
+
+    /// <summary>Left/right paging buttons bound to a horizontal ScrollViewer (disabled at either end).</summary>
+    private StackPanel ScrollButtons(ScrollViewer sv)
+    {
+        var t = AppTheme.Current;
+        void ScrollBy(double delta)
+        {
+            double max = Math.Max(0, sv.Extent.Width - sv.Viewport.Width);
+            double target = Math.Clamp(sv.Offset.X + delta, 0, max);
+            sv.Offset = new Vector(target, 0);
+        }
+        var prev = Ui.IconButton(Icons.Left, "向左滑动", () => ScrollBy(-Math.Max(260, sv.Viewport.Width * 0.85)), 30, 15, t.TextSecondary, t.Surface, 15);
+        var next = Ui.IconButton(Icons.Right, "向右滑动", () => ScrollBy(Math.Max(260, sv.Viewport.Width * 0.85)), 30, 15, t.TextSecondary, t.Surface, 15);
+        void Update()
+        {
+            double max = Math.Max(0, sv.Extent.Width - sv.Viewport.Width);
+            prev.IsEnabled = sv.Offset.X > 1;
+            next.IsEnabled = max > 1 && sv.Offset.X < max - 1;
+        }
+        sv.ScrollChanged += (_, _) => Update();
+        sv.LayoutUpdated += (_, _) => Update();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { prev, next } };
+        DispatcherTimer.RunOnce(Update, TimeSpan.FromMilliseconds(100));
+        return row;
+    }
+
+    /// <summary>Section title + arrow controls + horizontally scrollable card strip.</summary>
+    private Control CardSection(string title, string subtitle, IReadOnlyList<Control> cards, Control? trailing = null)
+    {
+        var sv = HorizontalCardScroll(cards);
+        var buttons = ScrollButtons(sv);
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        if (trailing != null) controls.Children.Add(trailing);
+        controls.Children.Add(buttons);
+        var wrap = new StackPanel { Orientation = Orientation.Vertical, Spacing = 0 };
+        wrap.Children.Add(Ui.SectionTitle(title, subtitle, controls));
+        wrap.Children.Add(sv);
+        return wrap;
     }
 
     private Control PlaylistCard(PlaylistItem pl)
@@ -647,9 +691,9 @@ public sealed partial class MainWindow
     private Control TrackCard(TrackItem tr, IReadOnlyList<TrackItem> queue, string queueName)
     {
         var t = AppTheme.Current;
-        double size = 142;
+        double size = 132;
         var cover = Ui.Cover(tr.ThumbCoverUrl, size, 14);
-        var overlay = new Grid();
+        var overlay = new Grid { Width = size, Height = size };
         overlay.Children.Add(cover);
         var playBtn = new Button
         {
@@ -666,10 +710,18 @@ public sealed partial class MainWindow
         overlay.Children.Add(playBtn);
         overlay.Cursor = new Cursor(StandardCursorType.Hand);
         overlay.PointerPressed += (_, _) => _ = PlayTracksAsync(queue.ToList(), queueName, queue.ToList().IndexOf(tr));
-        var titleRow = Ui.Row(6, Ui.Text(tr.Name, 13, FontWeight.SemiBold, Ui.B(t.TextPrimary)));
-        if (tr.Fee == 1) titleRow.Children.Add(Ui.Pill("VIP", AppTheme.WithAlpha(t.Accent, 0.16), t.Accent, 9, 17, 5));
+        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 5, Width = size };
+        titleRow.Children.Add(Ui.Text(tr.Name, 13, FontWeight.SemiBold, Ui.B(t.TextPrimary)));
+        if (tr.Fee == 1)
+        {
+            var vip = Ui.Pill("VIP", AppTheme.WithAlpha(t.Accent, 0.16), t.Accent, 9, 17, 5);
+            Grid.SetColumn(vip, 1);
+            vip.VerticalAlignment = VerticalAlignment.Center;
+            titleRow.Children.Add(vip);
+        }
         var artist = Ui.Text(string.IsNullOrWhiteSpace(tr.Artists) ? "未知歌手" : tr.Artists, 11.5, fg: Ui.B(t.TextSecondary));
-        var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 3, Children = { overlay, titleRow, artist } };
+        artist.MaxWidth = size;
+        var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 3, Width = size, Children = { overlay, titleRow, artist } };
         return stack;
     }
 

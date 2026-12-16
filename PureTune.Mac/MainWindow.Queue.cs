@@ -134,8 +134,9 @@ public sealed partial class MainWindow
         return card;
     }
 
-    private Control BuildQueueRow(TrackItem track, List<TrackItem> upcoming)
+    private Control BuildQueueRow(TrackItem? track, List<TrackItem> upcoming)
     {
+        if (track is null) return new Border { Height = 54, IsHitTestVisible = false };
         var t = AppTheme.Current;
         var border = new Border
         {

@@ -580,7 +580,7 @@ public sealed partial class MainWindow
         var t = AppTheme.Current;
         var card = new Border
         {
-            Width = 900, Height = 640, Background = Ui.B(DialogSurface(t)),
+            Width = 900, Height = 660, Background = Ui.B(DialogSurface(t)),
             BorderBrush = Ui.B(t.Border), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(26), ClipToBounds = true,
             BoxShadow = Ui.Shadow(t.IsDark ? (byte)130 : (byte)58, 52, 22)
@@ -640,7 +640,7 @@ public sealed partial class MainWindow
         var scroll = new ScrollViewer
         {
             Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 10, 10)
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 10, 26)
         };
         Grid.SetRow(scroll, 1);
         right.Children.Add(scroll);

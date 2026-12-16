@@ -227,7 +227,12 @@ public sealed partial class MainWindow : Window
         KeyDown += OnWindowKeyDown;
         SizeChanged += (_, _) =>
         {
-            foreach (var sv in _scrollers) ConstrainScroller(sv);
+            // Re-run width constraints after the layout pass has committed the new window bounds.
+            Dispatcher.UIThread.Post(() =>
+            {
+                foreach (var sv in _scrollers.ToList()) ConstrainScroller(sv);
+                _glassDirty = true;
+            }, DispatcherPriority.Background);
         };
 
         _ = LoadStartupLibraryAndHomeAsync();
@@ -320,6 +325,11 @@ public sealed partial class MainWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         _contentArea = new Grid();
+        _contentArea.SizeChanged += (_, _) =>
+        {
+            foreach (var sv in _scrollers.ToList()) ConstrainScroller(sv);
+            _glassDirty = true;
+        };
         _fixedHost = new ContentControl { IsVisible = false };
         _contentScroll.IsVisible = true;
         _contentArea.Children.Add(_contentScroll);
@@ -627,6 +637,10 @@ public sealed partial class MainWindow : Window
             () => _ = SwitchSourceAsync(source), "chip",
             bg: active ? Ui.B(t.Accent) : Brushes.Transparent, radius: 9,
             padding: new Thickness(0), height: 28);
+        // Fill the entire Grid column so NetEase and QQ Music always occupy exactly 50% / 50%.
+        btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        btn.VerticalAlignment = VerticalAlignment.Stretch;
+        btn.HorizontalContentAlignment = HorizontalAlignment.Center;
         return btn;
     }
 
@@ -908,9 +922,11 @@ public sealed partial class MainWindow : Window
 
     private void ConstrainScroller(ScrollViewer sv)
     {
-        double available = _contentArea.Bounds.Width;
-        if (available < 200) available = Bounds.Width - (_isSidebarCollapsed ? 78 : 256);
-        if (available > 100) sv.Width = Math.Max(200, available - 56 - 10);
+        // Derive from the window width so the value is already correct inside SizeChanged before the
+        // child layout pass has updated _contentArea.Bounds (otherwise carousels overflow after resizing).
+        double available = Bounds.Width - (_isSidebarCollapsed ? 78 : 256);
+        if (available < 200) available = _contentArea.Bounds.Width > 100 ? _contentArea.Bounds.Width : 1004;
+        if (available > 100) sv.Width = Math.Max(200, available - 56 - 12);
     }
 
     // =====================================================================
@@ -919,20 +935,20 @@ public sealed partial class MainWindow : Window
     private Border BuildPlayerBar()
     {
         var t = AppTheme.Current;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("300,*,Auto"), ColumnSpacing = 12 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("244,*,Auto"), ColumnSpacing = 10 };
 
         // Left: cover + title + artist + like
-        var left = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 11 };
+        var left = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
         var coverUrl = _currentTrack?.CoverUrl ?? string.Empty;
-        var cover = Ui.Cover(coverUrl, 60, 13);
+        var cover = Ui.Cover(coverUrl, 58, 13);
         // Replace with a live AsyncImage reference so cover updates don't need rebuilds
         _miniCover = FindAsyncImage(cover);
         left.Children.Add(cover);
 
         _miniTitle = Ui.Text(_currentTrack?.Name ?? "还没有播放歌曲", 14, FontWeight.SemiBold, Ui.B(t.TextPrimary));
-        _miniTitle.MaxWidth = 165;
+        _miniTitle.MaxWidth = 128;
         _miniArtist = Ui.Text(_currentTrack?.Artists ?? "选择一首歌开始聆听", 11.5, fg: Ui.B(t.TextSecondary));
-        _miniArtist.MaxWidth = 165;
+        _miniArtist.MaxWidth = 128;
         var info = Ui.Col(3, _miniTitle, _miniArtist);
         info.VerticalAlignment = VerticalAlignment.Center;
         info.Margin = new Thickness(2, 0, 0, 0);
@@ -947,8 +963,8 @@ public sealed partial class MainWindow : Window
         grid.Children.Add(left);
 
         // Center: controls + progress
-        var center = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3, Margin = new Thickness(6, 0) };
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var center = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3, Margin = new Thickness(2, 0) };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _modeBtn = Ui.IconButton(PlayModeIcon(_player.Mode), PlayModeTip(_player.Mode), CyclePlayMode, 32, 18, t.TextSecondary, t.Hover, 9);
         var prev = Ui.IconButton(Icons.Prev, "上一首", () => _ = PreviousTrackAsync(), 34, 21, t.TextPrimary, t.Hover, 10);
         _playPauseBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Brushes.White), () => _ = TogglePlayPauseAsync(),
@@ -1001,10 +1017,10 @@ public sealed partial class MainWindow : Window
         grid.Children.Add(center);
 
         // Right: quality, volume, queue
-        var right = Ui.Row(7);
+        var right = Ui.Row(5);
         _qualityText = Ui.Text(CurrentQualityLabel(), 11, FontWeight.SemiBold, Ui.B(t.Accent));
         var qualityBtn = Ui.Btn(_qualityText, ShowQualityMenu, "chip", bg: Ui.B(t.AccentSoft), radius: 9,
-            padding: new Thickness(9, 5), tip: "切换播放音质");
+            padding: new Thickness(8, 5), tip: "切换播放音质");
         right.Children.Add(qualityBtn);
 
         _muteBtn = Ui.IconButton(_player.IsMuted ? Icons.Mute : Icons.Volume, _player.IsMuted ? "取消静音" : "静音",
@@ -1012,7 +1028,7 @@ public sealed partial class MainWindow : Window
         right.Children.Add(_muteBtn);
         _volumeSlider = new Slider
         {
-            Minimum = 0, Maximum = 1, Value = _player.IsMuted ? 0 : _player.Volume, Width = 76,
+            Minimum = 0, Maximum = 1, Value = _player.IsMuted ? 0 : _player.Volume, Width = 62,
             Height = 20, MinHeight = 0, VerticalAlignment = VerticalAlignment.Center
         };
         _syncingVolume = true;
@@ -1029,7 +1045,7 @@ public sealed partial class MainWindow : Window
         };
         _syncingVolume = false;
         right.Children.Add(_volumeSlider);
-        _queueBtn = Ui.IconButton(Icons.Queue, "播放队列", ToggleQueue, 32, 19,
+        _queueBtn = Ui.IconButton(Icons.Queue, "播放队列", ToggleQueue, 30, 19,
             _isQueueOpen ? t.Accent : t.TextSecondary, _isQueueOpen ? t.AccentSoft : t.Hover, 9);
         right.Children.Add(_queueBtn);
         Grid.SetColumn(right, 2);
@@ -1321,6 +1337,19 @@ public sealed partial class MainWindow : Window
     // =====================================================================
     // Toast & dialogs
     // =====================================================================
+    private DateTime _lastUiErrorToastUtc = DateTime.MinValue;
+
+    public void NotifyUnhandledUiError()
+    {
+        try
+        {
+            if ((DateTime.UtcNow - _lastUiErrorToastUtc).TotalSeconds < 8) return;
+            _lastUiErrorToastUtc = DateTime.UtcNow;
+            ShowToast("界面刚刚遇到一个小异常，已自动恢复；播放不受影响", 2.6);
+        }
+        catch { }
+    }
+
     private void ShowToast(string message, double seconds = 2.8)
     {
         if (string.IsNullOrWhiteSpace(message)) return;

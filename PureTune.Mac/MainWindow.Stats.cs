@@ -129,11 +129,12 @@ public sealed partial class MainWindow
             _allTracksInView = _statsTracks.Select(x => x.Track).ToList();
             _currentTracks = _allTracksInView.ToList();
             _currentQueueName = "听歌排行";
+            var rows = _statsTracks.Select(x => new StatRowData(x.Track, x.Count)).ToList();
             var list = new ListBox
             {
                 Classes = { "plain" },
-                ItemsSource = _statsTracks,
-                ItemTemplate = new FuncDataTemplate<(TrackItem Track, int Count)>((entry, _) => BuildStatTrackRow(entry)),
+                ItemsSource = rows,
+                ItemTemplate = new FuncDataTemplate<StatRowData>((entry, _) => BuildStatTrackRow(entry, rows)),
                 MaxHeight = 560
             };
             root.Children.Add(list);
@@ -201,11 +202,14 @@ public sealed partial class MainWindow
         return card;
     }
 
-    private Control BuildStatTrackRow((TrackItem Track, int Count) entry)
+    private sealed record StatRowData(TrackItem Track, int Count);
+
+    private Control BuildStatTrackRow(StatRowData? entry, List<StatRowData> rows)
     {
+        // Null-safe for the same virtualized ListBox container-recycling reason as BuildTrackRow.
+        if (entry?.Track is not { } track) return new Border { Height = 58, IsHitTestVisible = false };
         var t = AppTheme.Current;
-        var track = entry.Track;
-        int idx = _currentTracks.IndexOf(track);
+        int idx = rows.IndexOf(entry);
         bool isCurrent = _currentTrack != null && _currentTrack.Source == track.Source && _currentTrack.Id == track.Id;
         var border = new Border
         {

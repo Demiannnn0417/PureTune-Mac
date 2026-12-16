@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using Avalonia.Threading;
 using SkiaSharp;
 
 namespace PureTune.Mac.Controls;
@@ -36,7 +37,7 @@ public sealed class LiquidGlassPanel : Control
             var image = SKImage.FromBitmap(bitmap);
             var old = _backdrop;
             _backdrop = image;
-            old?.Dispose();
+            DisposeBackdropDeferred(old);
             _originX = originX;
             _originY = originY;
             _snapScale = Math.Max(0.01f, snapScale);
@@ -64,9 +65,21 @@ public sealed class LiquidGlassPanel : Control
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        _backdrop?.Dispose();
+        var old = _backdrop;
         _backdrop = null;
         _hasBackdrop = false;
+        DisposeBackdropDeferred(old);
+    }
+
+    /// <summary>A queued draw operation may still reference the previous Skia image for a frame or two
+    /// after a rebuild; defer disposal so the renderer never touches freed native memory.</summary>
+    private static void DisposeBackdropDeferred(SKImage? image)
+    {
+        if (image == null) return;
+        DispatcherTimer.RunOnce(() =>
+        {
+            try { image.Dispose(); } catch { }
+        }, TimeSpan.FromMilliseconds(1500));
     }
 
     private sealed class GlassDrawOperation : ICustomDrawOperation

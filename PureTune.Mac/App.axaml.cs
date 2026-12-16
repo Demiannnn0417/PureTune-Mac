@@ -35,6 +35,19 @@ public partial class App : Application
 
     private static void InstallGlobalExceptionHandlers()
     {
+        // Recover from non-fatal UI exceptions instead of aborting the process (and losing playback).
+        Dispatcher.UIThread.UnhandledException += (_, args) =>
+        {
+            DiagnosticLogger.Error("Crash", "DispatcherUnhandledException", args.Exception);
+            LogCrash("DispatcherUnhandledException", args.Exception);
+            args.Handled = true;
+            try
+            {
+                if (Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: MainWindow mw })
+                    mw.NotifyUnhandledUiError();
+            }
+            catch { }
+        };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             DiagnosticLogger.Error("Crash", "UnhandledException", args.ExceptionObject as Exception);

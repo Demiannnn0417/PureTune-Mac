@@ -42,6 +42,9 @@ public static class Program
                     else if (mode == "flow") await RunFlow(window, outDir);
                     else if (mode == "dark") await RunDark(window, outDir);
                     else if (mode == "glass") await RunGlass(window, outDir);
+                    else if (mode == "stress") await RunStress(window, outDir);
+                    else if (mode == "ui") await RunUi(window, outDir);
+                    else if (mode == "resize") await RunResize(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -121,6 +124,105 @@ public static class Program
         if (host.Children.Count == 0) return "-";
         if (host.Children[0] is Border b && b.Child is TextBlock tb) return tb.Text ?? "";
         return "?";
+    }
+
+    static async Task RunResize(MainWindow window, string outDir)
+    {
+        window.Width = 1040; window.Height = 680;
+        await Task.Delay(1600);
+        var panel = Field<StackPanel>(window, "_contentPanel");
+        var scroll = Field<ScrollViewer>(window, "_contentScroll");
+        var scrollers = Field<System.Collections.Generic.List<ScrollViewer>>(window, "_scrollers");
+        Log($"panel.bounds={panel.Bounds.Width:0.0} desired={panel.DesiredSize.Width:0.0} scroll.bounds={scroll.Bounds.Width:0.0} viewport={scroll.Viewport.Width:0.0} scrollers={scrollers.Count}");
+        foreach (var c in panel.Children.Take(2)) Log($"  child {c.GetType().Name} bounds={c.Bounds.Width:0.0} desired={c.DesiredSize.Width:0.0}");
+        if (panel.Children.Count > 0 && panel.Children[0] is StackPanel rootStack) { int k=0; foreach (var rc in rootStack.Children) { Log($"    root[{k++}] {rc.GetType().Name} bounds={rc.Bounds.Width:0.0} desired={rc.DesiredSize.Width:0.0}"); } }
+        foreach (var sv in scrollers.Take(4)) Log($"  scroller bounds={sv.Bounds.Width:0.0} desired={sv.DesiredSize.Width:0.0} extent={sv.Extent.Width:0.0} viewport={sv.Viewport.Width:0.0}");
+        Capture(window, outDir, "resize-home");
+    }
+
+    static async Task RunUi(MainWindow window, string outDir)
+    {
+        await Task.Delay(6500);
+        await (Task)Call(window, "SwitchSourceAsync", MusicSource.QQ)!;
+        await Task.Delay(5000);
+        Capture(window, outDir, "qq-home");
+        await (Task)Call(window, "SwitchSourceAsync", MusicSource.Netease)!;
+        await Task.Delay(4000);
+        Call(window, "ToggleSidebar");
+        await Task.Delay(900);
+        Capture(window, outDir, "collapsed-home");
+        Call(window, "ToggleSidebar");
+        await Task.Delay(700);
+        window.Width = 1040; window.Height = 680;
+        await Task.Delay(900);
+        Capture(window, outDir, "min-home");
+        var lists = Field<List<PlaylistItem>>(window, "_discoverPlaylists");
+        if (lists.Count > 0)
+        {
+            await (Task)Call(window, "OpenPlaylistAsync", lists[0], true, false)!;
+            await Task.Delay(2600);
+            Capture(window, outDir, "min-playlist");
+            var lb = Field<ListBox>(window, "_trackList");
+            int n = Field<List<TrackItem>>(window, "_currentTracks").Count;
+            for (int i = 0; i < 18 && n > 0; i++) { lb.ScrollIntoView((i * 13) % n); await Task.Delay(45); }
+            lb.ScrollIntoView(Math.Max(0, n - 1));
+            await Task.Delay(300);
+            Capture(window, outDir, "min-playlist-scrolled");
+        }
+        await (Task)Call(window, "ExecuteSearchAsync", "周杰伦")!;
+        await Task.Delay(2200);
+        Capture(window, outDir, "min-search");
+        window.DebugShowSettings("lyrics");
+        await Task.Delay(500);
+        Capture(window, outDir, "lyrics-settings");
+    }
+
+    static ScrollViewer? FindScrollViewer(Control root)
+    {
+        if (root is ScrollViewer sv) return sv;
+        if (root is Panel p) { foreach (var c in p.Children) { var f = FindScrollViewer(c); if (f != null) return f; } }
+        if (root is Decorator d && d.Child is Control dc) return FindScrollViewer(dc);
+        if (root is ContentControl cc && cc.Content is Control c2) return FindScrollViewer(c2);
+        if (root is Border b && b.Child != null) return FindScrollViewer(b.Child);
+        return null;
+    }
+
+    static async Task RunStress(MainWindow window, string outDir)
+    {
+        var lists = Field<List<PlaylistItem>>(window, "_discoverPlaylists");
+        if (lists.Count == 0) { Log("stress: no playlists"); return; }
+        await (Task)Call(window, "OpenPlaylistAsync", lists[0], true, false)!;
+        await Task.Delay(2600);
+        var mTrack = typeof(MainWindow).GetMethod("BuildTrackRow", Flags)!;
+        var placeholder = mTrack.Invoke(window, new object?[] { null });
+        Log("BuildTrackRow(null)=" + (placeholder != null ? placeholder.GetType().Name : "null"));
+        var mQueue = typeof(MainWindow).GetMethod("BuildQueueRow", Flags)!;
+        var queuePlaceholder = mQueue.Invoke(window, new object?[] { null, new List<TrackItem>() });
+        Log("BuildQueueRow(null)=" + (queuePlaceholder != null ? queuePlaceholder.GetType().Name : "null"));
+        var lb = Field<ListBox>(window, "_trackList");
+        var sv = FindScrollViewer(lb);
+        Log("trackList scrollViewer=" + (sv != null) + " tracks=" + Field<List<TrackItem>>(window, "_currentTracks").Count);
+        if (sv != null)
+        {
+            for (int round = 0; round < 16; round++)
+            {
+                sv.Offset = new Vector(0, (round % 4) * 1800 + 600);
+                await Task.Delay(50);
+                sv.Offset = new Vector(0, 0);
+                await Task.Delay(35);
+            }
+        }
+        var fb = Field<TextBox>(window, "_filterBox");
+        fb.Text = "童话";
+        await Task.Delay(500);
+        Log("filtered count=" + Field<List<TrackItem>>(window, "_currentTracks").Count);
+        Capture(window, outDir, "stress-filtered");
+        fb.Text = "";
+        await Task.Delay(500);
+        Call(window, "NavigateBack");
+        await Task.Delay(500);
+        Capture(window, outDir, "stress-back");
+        Log("stress ok activeView=" + Field<string>(window, "_activeViewKey") + " tracks=" + Field<List<TrackItem>>(window, "_allTracksInView").Count);
     }
 
     static async Task RunGlass(MainWindow window, string outDir)

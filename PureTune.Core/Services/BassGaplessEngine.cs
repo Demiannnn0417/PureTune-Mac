@@ -272,6 +272,9 @@ public sealed class BassGaplessEngine : IDisposable
                 if (!info.IsEnabled)
                     continue;
                 string name = string.IsNullOrWhiteSpace(info.Name) ? $"音频设备 #{i}" : info.Name.Trim();
+                // BASS on macOS exposes both BASS_DEVICE_DEFAULT (index 0) and a CoreAudio device literally named
+                // "Default" pointing at the same hardware; skip the duplicate so settings show one clear default entry.
+                if (string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase)) continue;
                 bool isCurrent = !useDefault && (i == currentDevice || string.Equals(name, _preferredDeviceName, StringComparison.OrdinalIgnoreCase));
                 result.Add(new AudioOutputDevice(i, name, info.IsDefault, isCurrent));
             }
