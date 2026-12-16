@@ -940,7 +940,7 @@ internal static partial class Program
             });
             var handler = new Fake((request, body, ct) => Task.FromResult(Json(Empty)));
             using var client = new NeteaseApiClient(handler, audioPolicy: harness.Policy);
-            var directory = Path.Combine(Path.GetTempPath(), "CloudLitePlayer");
+            var directory = AppPaths.TempDirectory;
             await Throws<OperationCanceledException>(() => client.DownloadAudioToTempFileAsync("http://m801.music.126.net/audio", 919191, cancellation.Token));
             Check(!Directory.GetFiles(directory, "stream_919191_*").Any(), "cancelled download left a file");
             var truncated = new AudioHarness(index => "HTTP/1.1 200 OK\r\nContent-Length: 40\r\nConnection: close\r\n\r\nsong");

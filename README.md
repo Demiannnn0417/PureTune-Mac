@@ -1,158 +1,280 @@
-# PureTune
+# PureTune for macOS
 
-> 当前版本：**v1.2.2** · 轻量级 Windows 原生桌面音乐播放器 · 基于 **.NET 10 WPF** 与 **BASS 0ms 无缝连播引擎**  
-> Author: **i-han9**
+> 当前版本：**v1.3.0（macOS 适配版）** · 轻量级 macOS 原生体验桌面音乐播放器 · 基于 **.NET 10 + Avalonia** 与 **BASS 0ms 无缝连播引擎**
+> 上游作者：**i-han9** · 上游项目：[i-han9/PureTune](https://github.com/i-han9/PureTune)
 
-PureTune 是一款专为追求**极致低资源占用、流畅动效与原生质感**的 Windows 用户打造的第三方桌面音乐播放器，支持 **网易云音乐** 与 **QQ 音乐** 双平台自有账号接入。相比传统的 Chromium / Electron 套壳客户端，PureTune 基于 .NET 10 原生 WPF 构建，无内置浏览器内核开销，支持最小化及全屏游戏/视频场景下的自动低功耗瘦身模式。
+PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。本仓库在保留上游核心能力（网易云音乐 / QQ 音乐双平台账号与曲库协议、BASS 无缝播放引擎、本地开放格式音乐与歌词）的基础上，将界面和系统集成层重写为 **macOS 原生体验版本**：
+
+- **界面层**：Avalonia（Skia 渲染）替代 WPF，所有窗口、页面、弹窗与沉浸歌词页均针对 macOS 重新实现；
+- **系统集成**：菜单栏 `TrayIcon`、Dock 右键菜单、正在播放（控制中心 / 媒体键）、Carbon 全局快捷键、CoreAudio Hog Mode 独占输出、LaunchAgent 登录自启、桌面悬浮歌词窗口；
+- **核心复用**：网易云 / QQ 音乐协议、加密与地址校验、BASS 无缝混音引擎、歌词解析、本地音乐标签读取等核心代码从上游移植到跨平台 `PureTune.Core`。
+
+> 原 Windows WPF 工程仍完整保留在 [`CloudLitePlayer/`](CloudLitePlayer/) 目录中，原始 Windows 版说明保留在 [`docs/README-Windows.md`](docs/README-Windows.md)，便于对照或继续维护 Windows 版本。macOS 版本的默认工程为 `PureTune.Mac` + `PureTune.Core`。
 
 ---
 
-## 界面预览
+## 界面预览（macOS 版）
 
-### 雅致红白主页
-![PureTune 主页](docs/screenshots/home.jpg)
+以下截图均由 macOS 界面在无头模式下实际渲染得到（`tests/ScreenshotHarness`）：
 
-| 沉浸式双语歌词页 | 纯享封面模式 |
+### 发现主页 / 播放歌单
+
+| 发现主页 | 歌单播放与底部播放栏 |
 | :---: | :---: |
-| ![沉浸式双语歌词页](docs/screenshots/lyrics.jpg) | ![纯享封面模式](docs/screenshots/cover-focus.jpg) |
+| ![主页](docs/screenshots-macos/home.png) | ![歌单播放](docs/screenshots-macos/playing.png) |
+
+### 沉浸歌词（实时频谱 + 逐词高亮）/ 液态毛玻璃
+
+| 沉浸歌词页（实时频谱） | 逐词卡拉 OK 高亮 |
+| :---: | :---: |
+| ![沉浸歌词](docs/screenshots-macos/lyrics.png) | ![逐词高亮](docs/screenshots-macos/lyrics-words.png) |
+
+| 液态毛玻璃「强」档（实时取景折射） | 纯享封面模式 |
+| :---: | :---: |
+| ![液态毛玻璃](docs/screenshots-macos/glass.png) | ![纯享封面](docs/screenshots-macos/cover-focus.png) |
+
+| 设置（六套主题 + 毛玻璃档位） | 扫码登录 | 流光沉浸主题 |
+| :---: | :---: | :---: |
+| ![设置](docs/screenshots-macos/settings.png) | ![登录](docs/screenshots-macos/login.png) | ![流光](docs/screenshots-macos/dynamic.png) |
 
 ---
 
-## 更新日志
+## 功能特性
 
-### v1.2.2（2026-12-15）
+### 1. 原生 macOS 体验与系统集成
+- **菜单栏图标（TrayIcon）**：显示 PureTune、播放/暂停、上一首、下一首、显示/隐藏桌面歌词、歌词页、设置、退出。
+- **Dock 菜单**：在 Dock 图标上右键 / 长按弹出原生菜单（显示 PureTune、播放/暂停、上一首、下一首、显示/隐藏桌面歌词、设置），实现 macOS 上等价于任务栏快捷操作的能力。
+- **关闭窗口驻留后台**：点击红色关闭按钮后窗口隐藏，音乐不中断；通过菜单栏图标或再次点击 Dock 图标即可恢复窗口。
+- **正在播放（Control Center / 媒体键）**：通过 `libPureTuneNative.dylib`（Swift + MediaPlayer 框架）向系统上报曲名、歌手、专辑、时长、播放进度与封面，支持控制中心、锁屏与键盘媒体键的播放/暂停/上一首/下一首。
+- **全局快捷键**：基于 Carbon `RegisterEventHotKey`，无需辅助功能权限；默认 `⌘⇧Space` 播放/暂停、`⌘⇧←/→` 切歌、`⌘⇧↑/↓` 音量，可在设置中点击后重新录制。
+- **桌面悬浮歌词**：透明无边框置顶窗口，支持多行沉浸 / 传统单行、不透明度与字号调节、拖动记忆位置、原生化「鼠标穿透」（`NSWindow.ignoresMouseEvents`）。
+- **登录时自动启动**：使用用户级 `~/Library/LaunchAgents/com.puretune.mac.plist`，支持 `--silent` 静默启动。
+- **数据目录遵循 macOS 规范**：`~/Library/Application Support/PureTune/`（不再使用 `%AppData%\CloudLitePlayer`）。
+- **应用包与 DMG**：`scripts/package-macos.sh` 生成自包含的 `dist/PureTune.app` 与可直接分发的 `dist/PureTune-v1.3.0-macOS-<arch>.dmg`（内含 Applications 快捷方式拖拽安装），包含 `.icns` 图标、`Info.plist` 并做 ad-hoc 签名，同时输出 `.sha256` 校验文件。
+- **应用内自动更新**：`设置 → 关于 → 软件更新`（或启动后自动静默检查）会通过 GitHub Releases 检查新版本，按当前芯片（arm64 / x64）自动选择匹配的 `.dmg`，支持下载进度 / 网速显示、取消下载、SHA-256 摘要校验（Release API 提供 `digest` 时）与安装助手自动替换 `.app` 并重启。GitHub API 触发匿名限流（403/429）时会自动回退到解析 Release 页面 HTML，不依赖登录 Token。
 
-- 玻璃效果设为「强」时，展开或收起侧边栏，背景内容会持续透出，不再等动画结束才恢复。
-- 减少展开和收起时重复的布局计算，让侧边栏与底部播放栏同步移动。
-- 修复侧边栏开合时，底部播放栏的毛玻璃背景与实际位置短暂错位的问题。
+### 2. 双平台音乐账号与曲库
+- **网易云音乐**：App 扫码登录（二维码自动生成、状态轮询、过期刷新、会话落盘）；支持发现推荐、每日推荐、私人漫游/FM、我喜欢的音乐、个人歌单、收藏歌单/专辑、音乐云盘、搜索、歌手页、专辑页、听歌统计（全部时间 / 最近一周）、官方心动模式推荐队列、红心收藏、新建歌单、添加/移除歌单歌曲、关注歌手、收藏专辑。
+- **QQ 音乐**：支持 **QQ 扫码 / 微信扫码 / 粘贴 Cookie** 三种登录方式；支持首页推荐、新歌速递、私人雷达、每日推荐、歌单/我喜欢、收藏专辑、搜索歌曲与歌手、歌手页与专辑页、听歌统计与好友日榜、红心收藏、新建歌单、添加/移除歌单歌曲。
+- **QQ 音源兜底**：QQ 音乐某曲受限无法取得明文直链时，会按歌名与歌手在网易云搜索时长匹配的同一首歌并自动切换播放（与上游行为一致）。
+- **音源切换**：网易云 / QQ 音乐拥有相互隔离的登录态、歌单、队列与音质偏好，侧边栏顶部一键切换并记忆上次使用的音源。
 
-### v1.2.1（2026-12-14）
+### 3. 播放与音质
+- **BASS + BASSmix + BASSFLAC 无缝连播**：沿用上游采样级 0ms 无缝引擎，macOS 使用官方 universal `libbass.dylib / libbassmix.dylib / libbassflac.dylib`，48kHz Float32 常开混音器，切歌不断流。
+- **在线音质**：网易云 9 档（标准 / 较高 / 极高 / 无损 / Hi-Res / 高清臻音 / 臻音全景 / 沉浸环绕声 / 超清母带），QQ 音乐 7 档（标准 / 高品 / HQ / SQ 无损 / Hi-Res / 全景声 / 臻品母带 2.0）；服务端降级时显示真实音质；播放中切换音质保持进度。
+- **弱网保护**：剩余 14 秒按需预取下一首直链并预热解码；播放停滞看门狗触发刷新直链断点续连；网易云播放地址经域名白名单与 DNS 公网校验。
+- **独占音频输出（CoreAudio Hog Mode）**：在 `设置 → 播放 → 独占音频输出` 开启后，播放时通过 macOS CoreAudio `kAudioDevicePropertyHogMode` 独占当前输出设备，阻止其他应用同时向该设备发声（避免被打断/混音）；暂停淡出结束后、停止或退出时自动释放，恢复播放时重新获取；设备已被其他进程占用时自动回退共享输出并提示。
+- **播放细节**：列表循环 / 单曲循环 / 随机播放 / 心动模式（网易云）、暂停柔和淡出（关 / 0.4s / 0.65s / 1.0s）、音量与静音记忆、音频输出设备热切换、播放记录上报（网易云 Scrobble）在播放 15 秒后触发、退出/后台自动保存队列与进度、下次启动可续播（本地音乐同样支持跨重启恢复）。
+- **播放队列**：右侧悬浮队列面板，显示正在播放与待播列表，可立即播放或移除歌曲。
 
-**问题修复**
+### 4. 本地音乐
+- 导入单个/多个文件或整个文件夹（`StorageProvider` 原生文件选择器），仅支持未加密开放格式：`.mp3 / .flac / .wav / .m4a / .aac / .ogg / .opus / .wma`。
+- 自动读取 MP3（ID3v2）与 FLAC 的标题、歌手、专辑、时长及内嵌封面；无标签时回退到「歌手 - 歌名」文件名与目录解析。
+- 自动加载同目录同名 `.lrc` 歌词；支持从本地曲库移除条目。
 
-- 修复**音乐云盘无法播放**：兼容云盘条目嵌套结构与字符串 ID，云盘歌曲优先使用云盘 ID 取链，并移除会误过滤高码率播放地址的码率限制；重启后队列恢复仍保留云盘 ID。
-- 修复**心动模式切换后仍按原歌单顺序播放**：改为使用网易云「我喜欢的音乐」歌单生成官方心动推荐队列，并恢复自动续播。
-- 修复**本地音乐无法获取歌曲信息**：支持读取 MP3（ID3v2）与 FLAC 的标题、歌手、专辑、时长及内嵌封面；无标签文件仍回退到文件名/目录解析。
-- 修复**关闭代理 / VPN 后无法连接**：API 请求在系统代理不可用时自动改用直连重试，并优化连接超时与连接池生命周期。
-- 优化**界面清晰度**：文字改用更锐利的 `Display` 排版与 `Fixed` Hinting，封面按当前屏幕 DPI 自适应解码（最高 1024px）并提升缩放质量，改善高 DPI / OLED 屏幕下界面和封面发虚的问题。
+### 5. 歌词与视觉
+- 沉浸式歌词页：从当前封面提取动态氛围背景、大封面与歌曲信息、歌词同步滚动与当前句居中高亮、点击歌词跳转播放进度、译文（`译`）与音译/罗马音（`音`）开关、纯享封面模式、`F11` 全屏。
+- **逐词高亮歌词**：复用上游 `LrcParser`（支持 LRC、双语翻译、罗马音与 YRC 逐词时间戳）；当前句按逐词时间轴进行卡拉 OK 式 16 级颜色渐变着色，`设置 → 歌词` 可开关。
+- **实时频谱可视化**：歌词页右侧底部显示由 BASS FFT 驱动的对称圆角频谱柱 + 双层柔焦海浪曲线（与播放进度同步刷新；暂停时呈柔和静止波纹），`设置 → 歌词` 可开关。
+- **液态毛玻璃（关 / 标准 / 强）**：`设置 → 外观 → 液态毛玻璃` 三档可选，「强」档对底部悬浮播放栏实施基于 Skia 图像滤镜的实时取景折射——背后内容经磨砂模糊、饱和度增强、5 层边缘透镜放大、液态波纹位移、红蓝色散与玻璃高光/描边处理；同时提供 0.2–1.0 不透明度滑杆。为兼顾轻量，暂停时玻璃动画静止，仅在播放时驱动液态波纹。
+- 六套主题：**雅致红白（默认）/ 极简纯白 / 暖纸素白 / 石墨深灰 / 纯粹极黑 / 流光沉浸**（流光沉浸实时使用当前封面主色作为界面强调色与背景光斑）。
+- 封面氛围透出主页开关、侧边栏收起为图标窄栏、列表实时筛选、响应式窗口（最小 1040×680）。
 
 ---
 
-## 核心特性
+## 与 Windows 版的对应关系
 
-- **极低系统资源占用 & 原生托盘后台**
-  - 原生 .NET 10 WPF 渲染，零 Electron / Chromium 内存包袱，支持 `PerMonitorV2` 高分屏清晰显示（Display 字形排版、Fixed Hinting，封面按 DPI 自适应解码）；
-  - 正常前台闲置 CPU `< 1%`，点右上角 `✕` 可直接最小化到纯 Win32 系统托盘（支持右键切歌/暂停/退出）；
-  - **游戏、全屏与托盘自动低功耗**：无论是最小化、隐藏至系统托盘，还是切换至全屏游戏（独占 DirectX / 无边框全屏）或同屏最大化窗口，2 秒内自动暂停界面渲染、释放大封面与缓存并压回 **8–20 MB** 后台物理内存，切回即刻 0ms 恢复，音频全程无缝播放不中断。
-- **采样级 0ms 无缝连播（Gapless Playback）**
-  - 基于 `BASS + BASSmix + BASSFLAC` 单一常开 48kHz Float32 混音管线，切歌不断流、不重开声卡；
-  - 临近曲尾按需预热下一首解码流；回退缓冲时仅使用系统临时目录（或自定义临时目录）存放临时音频缓冲，退出时自动清理；
-  - 支持可调节的**暂停柔和淡出**（关闭 / 0.4s / 0.65s / 1.0s）、**音量与静音记忆**（悬停跟随滑块显示 `0–100` 极简数字、滚轮精确 ±2）以及**歌曲行下一首播放**。
-- **高颜值原生界面与可定制歌词视效**
-  - 内置 6 套高对比配色：**雅致红白（默认） / 极简纯白 / 暖纸素白 / 石墨深灰 / 纯粹极黑 / 流光沉浸**；支持**液态毛玻璃三档画质（关 / 标准 / 强）**、毛玻璃透明度滑杆与**封面氛围透出主页**独立开关；
-  - 沉浸式歌词页支持 **800px 高清封面**、封面主色动态氛围背景、**逐词高亮歌词**（带歌词页顶栏与设置页快捷开关）、**逐句波浪居中滚动**、景深模糊、外文**译文（`译`）与音译（`音`）双开关**、点击封面进入**纯享封面模式**、左下角**沉浸全屏模式（`F11` / `Esc`）**，以及底部**实时频谱柔焦海浪律动**；
-  - 进度条同步官方**副歌开始节点**（平时微隐、鼠标靠近高亮、点击一键空降副歌）；
-  - 内置**桌面顶层悬浮歌词**（支持多行滚动与传统单行双模式、透明度与字号调节、**置顶/不置顶开关**，以及 Win32 `WS_EX_TRANSPARENT` 鼠标穿透纯展示模式）。
-- **丝滑流畅交互、开机自启与热切换**
-  - 支持 **`30 Hz` / `60 Hz` / `120 Hz` / `垂直同步`** 4 档刷新率（自动对齐显示器物理刷新率），三档 LRU 封面内存缓存池（切换歌单 0ms 秒开），支持**音频输出设备无缝热切换**与**歌单右下角一键定位当前播放歌曲**；
-  - 支持**开机自动启动**及**静默启动到系统托盘**（`--silent`），支持**应用内自动检查并一键更新 GitHub Release**，并默认关闭 CET 兼容位以兼容精简版 Windows 系统；
-  - 可选开启**全局快捷键**（默认 `Ctrl + Shift + 空格 / 方向键`，支持 5 组热键点按自定义与冲突检测），全屏打游戏或托盘后台也能直接切歌调音量。
-- **网易云音乐 & QQ 音乐双平台自有账号接入 + 本地开放格式音乐**
-  - 支持用户通过本人合法账号扫码登录 **网易云音乐** 与 **QQ 音乐**（二维码过期自动刷新），并在两套音源间一键无缝切换，**自动记忆上次使用的音源账号**；
-  - 严格按各自平台官方权益同步个人歌单、红心、每日推荐、心动模式（含自动续杯）、**音乐云盘**、收藏专辑及对应音质挡位（无权限时自动回退并同步显示实际音质）；
-  - 支持**本地音乐**导入（仅支持未加密开放音频格式 `.mp3 / .flac / .wav / .m4a / .aac / .ogg / .opus / .wma` 及同目录 `.lrc` 歌词，绝不涉及任何加密格式解密）；自动读取 MP3（ID3v2）/ FLAC 的**歌曲标签与内嵌封面**，无标签时回退文件名解析。
+| Windows（上游 WPF 版） | macOS（本适配版） |
+| :--- | :--- |
+| `.NET 10 WPF`（`net10.0-windows`） | `.NET 10` + `Avalonia 11`（`net10.0`） |
+| 自绘 `WindowChrome`、WPF 动画与 Storyboard | 原生 macOS 标题栏融合（交通灯）+ Avalonia 布局与渐变 |
+| Win32 托盘 `Shell_NotifyIconW` | Avalonia `TrayIcon`（macOS 菜单栏） |
+| 任务栏右键跳转列表 / 缩略图按钮 | Dock 右键菜单（显示、播放/暂停、切歌、桌面歌词、设置）+ 系统「正在播放」 |
+| `SmtcService`（Windows SMTC） | `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`（Swift 桥接） |
+| `RegisterHotKey`（user32） | Carbon `RegisterEventHotKey`（无需辅助功能权限） |
+| 注册表 `HKCU\...\Run` 开机自启 | `~/Library/LaunchAgents/com.puretune.mac.plist` |
+| `%AppData%\CloudLitePlayer` | `~/Library/Application Support/PureTune` |
+| `WS_EX_TRANSPARENT` 桌面歌词鼠标穿透 | `NSWindow.ignoresMouseEvents` |
+| BASS + WASAPI 独占（`basswasapi.dll`） | BASS CoreAudio 输出 + `kAudioDevicePropertyHogMode` 独占（`libbass.dylib` 等） |
+| 任务栏缩略图悬停播放按钮 / 实时预览（DWM） | 系统 Dock 预览无法由第三方定制按钮；改由 Dock 菜单 + 菜单栏 + 系统「正在播放」/媒体键提供等价操作 |
+| 单文件自解压安装器、应用内自动更新 | 自包含 `PureTune.app` + `PureTune-v1.3.0-macOS-<arch>.dmg`；应用内检查/下载/校验/自动替换重启 |
+| 液态毛玻璃折射着色器（HLSL `.fx/.ps`） | Skia 图像滤镜分层取景折射毛玻璃（关 / 标准 / 强） |
+| 实时频谱可视化 / 逐词着色 | BASS FFT 对称频谱 + 柔焦海浪；YRC / LRC 逐词卡拉 OK 高亮 |
+| 全屏游戏遮挡检测与后台内存工作集裁剪 | 未移植（由 macOS 系统内存管理负责；窗口隐藏到后台时不再渲染玻璃取景） |
+
+> 仍**未在 macOS 版实现**的上游细节：DirectX 全屏游戏遮挡检测与后台低功耗工作集裁剪、Windows 任务栏悬停缩略图自定义按钮（受 macOS Dock 限制，仅能以 Dock 菜单替代）、WASAPI 位完美整数模式（CoreAudio Hog Mode 提供独占访问，但不承诺绕过系统采样率转换的 bit-perfect 输出）。原 Windows 实现保留在 `CloudLitePlayer/` 中可继续使用或参考。
 
 ---
 
 ## 快捷键
 
+### 应用内快捷键
 | 快捷键 | 功能 |
 | :--- | :--- |
 | `Space` | 播放 / 暂停 |
-| `←` / `→` | 上一首 / 下一首 |
-| `↑` / `↓` | 调节音量 |
-| `Esc` | 收起歌词页 / 关闭设置弹窗 |
-| `Ctrl + 滚轮` | 调节桌面悬浮歌词字号 |
+| `←` / `→` | 上一首 / 下一首（播放超过 4 秒时 `←` 回到开头） |
+| `↑` / `↓` | 音量 +5% / -5% |
+| `F11` | 切换全屏 |
+| `Esc` | 关闭弹窗 / 退出歌词页 / 退出全屏 |
+| `⌘F` | 聚焦顶部搜索框 |
+| `⌘L` | 打开沉浸歌词页 |
+| `⌘Q` | 退出 PureTune（触发保存与清理） |
+
+### 全局快捷键（默认关闭，可在 设置 → 快捷键 中开启并自定义）
+| 默认组合 | 功能 |
+| :--- | :--- |
+| `⌘⇧Space` | 播放 / 暂停 |
+| `⌘⇧←` / `⌘⇧→` | 上一首 / 下一首 |
+| `⌘⇧↑` / `⌘⇧↓` | 音量 +5% / -5% |
 
 ---
 
-## 从源码构建
+## 从源码构建与运行
 
 ### 环境要求
-- Windows 10 / Windows 11 (x64)
-- [.NET 10 SDK](https://dotnet.microsoft.com/)
+- macOS 12 Monterey 或更高版本（Apple Silicon 或 Intel）
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- Xcode Command Line Tools（`xcode-select --install`）：仅在需要重新编译 Swift 原生桥接库 `libPureTuneNative.dylib` 时需要；仓库已包含预编译的 arm64 版本（`PureTune.Mac/Native/libPureTuneNative.dylib`）。
 
-### 编译与运行
-```powershell
+> 脚本会优先使用 `PATH` 中的 `dotnet`，否则自动使用 `~/.dotnet/dotnet`。如果尚未安装 SDK：
+> ```bash
+> curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0 --install-dir "$HOME/.dotnet"
+> ```
+
+### 一键构建并运行检查
+```bash
 git clone https://github.com/i-han9/PureTune.git
 cd PureTune
-dotnet build CloudLitePlayer/CloudLitePlayer.csproj -c Release
-dotnet run --project CloudLitePlayer/CloudLitePlayer.csproj -c Release
+./scripts/build-macos.sh     # 重新编译原生桥接 + Release 构建 + 运行 ProtocolChecks / CoreChecks
+./scripts/run-macos.sh       # 从源码启动应用
 ```
 
-### 发布单文件可执行程序
-```powershell
-# 依赖本机 .NET 10 运行时
-dotnet publish CloudLitePlayer/CloudLitePlayer.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
-
-# 独立自包含单文件版（无需目标机器安装 .NET）
-dotnet publish CloudLitePlayer/CloudLitePlayer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o release
+也可以直接使用 dotnet 命令：
+```bash
+dotnet build PureTune.Mac/PureTune.Mac.csproj -c Release
+dotnet run --project PureTune.Mac/PureTune.Mac.csproj -c Release
 ```
 
-> GitHub Release 分发时，可将自包含单文件重命名为 `PureTune_v<版本>_安装包.exe`（程序会根据文件名进入安装/更新界面），并将同名 `.zip` 一并上传。
+### 打包 `PureTune.app`
+```bash
+./scripts/package-macos.sh              # 生成 dist/PureTune.app + dist/PureTune-v1.3.0-macOS-arm64.dmg（自包含运行时）
+SELF_CONTAINED=0 ./scripts/package-macos.sh   # 依赖本机已安装 .NET 10 运行时，包体更小
+open dist/PureTune.app
+open dist/PureTune-v1.3.0-macOS-arm64.dmg     # 或分发 DMG 给其他 Mac 用户
+```
+脚本会：重新编译 Swift 原生桥接库、发布 `osx-<arch>`、把发布文件放入 `Contents/MacOS`、复制 `AppIcon.icns` 到 `Contents/Resources`、写入 `Info.plist`（`com.puretune.mac`、最低 macOS 12、禁止多开等）、执行 ad-hoc 代码签名，并用 `hdiutil` 制作带「应用程序」快捷方式的压缩 DMG 与 `.sha256` 校验文件。未做 Apple Developer ID 公证，分发给其他机器时对方首次打开可能需要在「系统设置 → 隐私与安全性」中放行。
+
+**发布约定（应用内更新依赖）**：在 GitHub 仓库 `Demiannnn0417/puretune` 创建 Release，上传 `PureTune-v<版本>-macOS-arm64.dmg`（Intel 版上传 `-x64.dmg` 或 `-universal.dmg`）作为 asset；应用会读取最新 Release 的 tag 与匹配资产的下载地址。
+
+### 运行检查（macOS 可运行）
+```bash
+# 协议与加密检查（39 项，无真实网络/账号访问）
+PURETUNE_DATA_DIR=$(mktemp -d) dotnet run --project tests/ProtocolChecks/ProtocolChecks.csproj -c Release
+
+# 核心与音频检查（配置、LRC、本地曲库、更新服务、BASS/CoreAudio 播放 + Hog Mode 独占冒烟）
+dotnet run --project tests/CoreChecks/CoreChecks.csproj -c Release
+
+# 界面截图 / 交互流程冒烟（无头渲染，不访问真实账号）
+PURETUNE_HEADLESS=1 dotnet run --project tests/ScreenshotHarness/ScreenshotHarness.csproj -c Debug -- /tmp/puretune-shots flow
+```
+完整说明见 [`tests/README.md`](tests/README.md)。
 
 ---
 
-## 已知问题
+## 目录结构
 
-- **侧边栏展开/收起掉帧**：在部分高分辨率屏幕或开启高画质毛玻璃时，侧边栏展开与收起动画可能出现轻微掉帧（可在 **设置 → 外观 → 玻璃效果强度** 中切换为「关」以启用 0ms 瞬间切换，后续版本将持续优化）。
+```text
+PureTune/
+├── PureTune.Core/                 # 跨平台核心库（net10.0）
+│   ├── Models/MusicModels.cs      # 曲目、歌单、歌词、氛围调色板等模型
+│   └── Services/
+│       ├── NeteaseApiClient.cs    # 网易云音乐协议（weapi / eapi、扫码、曲库、云盘、歌词、Scrobble）
+│       ├── QQMusicApiClient.cs    # QQ 音乐协议（QQ/微信扫码、Cookie、歌单、直链、歌手、统计）
+│       ├── NeteaseCrypto.cs / NeteaseAudioUrlPolicy.cs / ProxyFallbackHttpHandler.cs
+│       ├── BassGaplessEngine.cs / AudioPlayerService.cs   # BASS 无缝引擎与队列/淡入淡出/重连
+│       ├── AppPaths.cs            # macOS Application Support 数据目录
+│       ├── AppSettingsService.cs  # 设置持久化、队列恢复、LaunchAgent 自启
+│       ├── LrcParser.cs / LocalMusicService.cs / LocalMusicMetadataReader.cs
+│       └── ...
+├── PureTune.Mac/                  # macOS Avalonia 应用
+│   ├── App.axaml(.cs) / Program.cs / Theme.cs / Icons.cs / Ui.cs
+│   ├── DesktopLyricsWindow.cs     # 桌面悬浮歌词窗口
+│   ├── Controls/                   # AsyncImage / SpectrumVisualizer / LiquidGlassPanel
+│   ├── MainWindow.*.cs            # 界面外壳、主页、歌单与搜索、播放、歌词、队列、设置/登录、更新、macOS 集成
+│   ├── Services/CoverService.cs   # 封面下载/磁盘缓存/主色提取
+│   ├── MacNative/PureTuneNative.swift  # Swift 桥接：正在播放、全局快捷键、NSWindow 穿透、Dock 激活
+│   ├── Native/                    # libbass*.dylib + libPureTuneNative.dylib（universal / host arch）
+│   └── Assets/                    # app-icon.png / tray.png / AppIcon.icns
+├── CloudLitePlayer/               # 上游 Windows WPF 工程（保留，不再作为 macOS 构建目标）
+├── tests/
+│   ├── ProtocolChecks/            # 跨平台协议检查（已迁移到 net10.0 + PureTune.Core）
+│   ├── CoreChecks/                # 核心 / 本地曲库 / 更新服务 / BASS 播放 + CoreAudio Hog Mode 冒烟
+│   ├── ScreenshotHarness/         # Avalonia Headless 截图与流程测试工具
+│   └── PlaybackChecks/ UiChecks/ TaskbarChecks/   # 上游 Windows 专用检查（保留）
+├── scripts/
+│   ├── build-macos.sh / run-macos.sh / package-macos.sh
+│   ├── build-native.sh / make-icon.swift / dotnet-env.sh
+├── docs/
+│   ├── README-Windows.md          # 上游 Windows 版 README 备份
+│   └── screenshots-macos/         # macOS 版实际渲染截图
+├── PureTune.sln
+└── THIRD_PARTY_NOTICES.md
+```
 
 ---
 
-## 免责声明、版权与合规说明（请务必阅读）
+## 数据存储与隐私
 
-在下载、编译、分发或使用本项目前，请仔细阅读并确认遵守以下全部条款：
+所有用户数据仅保存在本机：
+```text
+~/Library/Application Support/PureTune/
+├── settings.json        # 界面主题、音质、音量、桌面歌词、快捷键等设置
+├── session.json         # 网易云登录 Cookie 会话
+├── qq_cookie.txt        # QQ 音乐登录 Cookie
+├── qq_profile.json      # QQ 音乐昵称/头像缓存
+├── startup_cache.json   # 启动缓存
+├── last_queue.json      # 上次播放队列（截取当前曲目附近最多 500 首）
+├── local_music.json     # 本地音乐文件路径
+├── covers/              # 封面磁盘缓存与内嵌封面提取文件
+├── updates/             # 应用内更新下载包、apply-update.sh 与安装日志
+├── playlists/           # 歌单曲目缓存
+└── logs/app.log         # 诊断日志（自动轮转，不记录 Cookie / Token 明文）
+```
+- 设置 `PURETUNE_DATA_DIR=/some/path` 可隔离测试或便携运行；
+- 不包含任何遥测、统计或第三方上报；登录凭证只在本机使用；
+- 退出时自动清理临时音频缓冲文件（默认位于系统临时目录下的 `PureTune/`）。
 
-1. **项目性质与非商业用途**
-   - 本项目由个人开发者 **i-han9** 出于技术学习与开源交流目的独立编写，聚焦 Windows 原生 WPF 渲染优化、内存管理与音频播放管线技术研究。
-   - 本项目为完全免费的开源软件，**不用于任何商业盈利目的**，不提供任何付费功能、广告或赞助解锁服务。
+---
 
-2. **不托管、不存储、不分发任何版权内容**
-   - 本项目**不包含、不内置、不托管、不存储、不分发**任何音乐文件、歌词文件或专辑封面资源，亦不提供任何音频下载或长期本地保存功能（仅在必要时使用临时音频缓冲，并在退出时自动清理）。
-   - 软件运行期间展示的所有曲目信息、封面、歌词及音频流均由用户本地客户端直接访问第三方平台原有网络接口获取，不经过任何作者自建或第三方中转服务器。
+## macOS 版已知限制
+- **未登录时**：网易云部分曲目 / 高音质以及 QQ 音乐歌单详情、VIP 曲目需要登录对应平台账号；未登录播放受限曲目时会提示并引导扫码。
+- **QQ 音乐**：当前登录态依赖二维码轮换或 Cookie，平台接口策略可能随时调整；若二维码登录失败，可使用设置/登录弹窗里的「Cookie」方式。
+- **独占输出**：CoreAudio Hog Mode 保证其他应用无法同时使用该输出设备，但 BASS 仍可经 CoreAudio 进行共享管线/采样率适配，不承诺绕过系统混音的 bit-perfect 整数输出；释放独占时 CoreAudio 会重置共享流，因此应用会延迟到暂停淡出结束后再释放，恢复播放时自动重连并重新独占。
+- **Dock 缩略图**：macOS 不提供在 Dock 悬停预览中添加自定义按钮的公开 API，已用 Dock 右键菜单 + 菜单栏 + 正在播放替代；Dock 菜单在开启「辅助功能 → 显示器 → 将窗口最小化至应用程序图标」等系统设置下始终可用。
+- **自动更新**：一键自动替换仅在从 `PureTune.app` 运行且应用所在目录可写时生效；若从 DMG 直接运行（App Translocation）或从源码 `dotnet run` 运行，会提示并打开下载的更新包供手动拖入「应用程序」。未签名的 ad-hoc 版本更新后首次打开仍可能需在「隐私与安全性」放行；要求 Release 资产命名为 `PureTune-v<版本>-macOS-arm64.dmg`（Intel 为 `-x64.dmg`）。
+- **Intel 构建**：`ARCH=x64 ./scripts/package-macos.sh` 会尝试构建 x64 `.app`/DMG；Swift 原生桥接库需要可用的 x86_64 Swift 工具链（部分仅安装 Command Line Tools 的 Intel 环境可能需完整 Xcode），BASS dylib 本身为 universal。
+- **未移植项**：DirectX/全屏游戏遮挡自动低功耗与工作集裁剪。其余上游 Windows 功能均已找到 macOS 等价实现或替代交互。
+- 首次访问网络或媒体键时，macOS 可能弹出系统权限提示（如网络、自动化/媒体控制），请按系统提示允许。
 
-3. **严禁破解与绕过平台版权及会员权限**
-   - 本项目**绝不提供**任何形式的 VIP 权限破解、无版权歌曲解锁、加密音频逆向解密、灰色曲目替换或第三方音源劫持功能。
-   - 用户须使用本人合法注册并拥有相应会员或数字专辑权益的账号登录使用；对于账号无权播放的曲目或音质挡位，软件严格遵循原平台接口返回的权限结果进行提示或自动回退，不进行任何越权访问。
+---
 
-4. **第三方商标、图标与内容权利归属**
-   - 软件中出现的第三方音乐平台名称及用于区分当前音源状态的平台标识（包括但不限于「网易云音乐 / NetEase Cloud Music」、「QQ 音乐 / QQ Music」及相关文字与图形标识），其商标权、著作权及全部相关知识产权均归各自权利人（网易公司、腾讯音乐娱乐集团等）所有。
-   - 本项目与上述任何音乐平台、唱片公司或版权机构均**无任何官方合作、隶属、授权或背书关系**。
-   - 音频作品、歌词文本、专辑封面、艺人资料及用户歌单数据的知识产权均归原版权方及对应平台所有。
-   - **侵权通知与快速处理通道**：如任何版权方、平台方或权利人认为本项目中的任何代码、标识、文字或功能存在不当之处或侵犯了您的合法权益，请通过 GitHub Issue 联系作者 **i-han9**，作者在核实后将第一时间配合修改、移除相关内容或下架仓库。
+## 第三方组件与许可
 
-5. **第三方开源组件与原生音频库许可说明**
-   - 本项目自身源代码采用 [MIT License](LICENSE) 开源（`Copyright (c) 2026 i-han9`）。
-   - 本项目使用并依赖以下第三方组件，其各自遵循对应的独立许可协议：
-     - **BASS / BASSmix / BASSFLAC**（© Un4seen Developments Ltd.）：原生音频解码与混音动态库，遵循 [Un4seen BASS 许可条款](https://www.un4seen.com/bass.html)，**仅限免费、非商业用途使用**。MIT 协议仅覆盖本项目自研代码，不包含 BASS 原生库的商业授权；任何商业用途均须另行向 Un4seen Developments 购买正式许可。
-     - **ManagedBass / ManagedBass.Mix**：MIT License
-     - **QRCoder**：MIT License
-     - **.NET 10 / WPF**（Microsoft）：MIT License
+- 本项目沿用上游源代码的 **MIT License**（见 [`LICENSE`](LICENSE)，Copyright © 2026 i-han9）。
+- **BASS / BASSmix / BASSFLAC**（© Un4seen Developments Ltd.，https://www.un4seen.com/）：本项目使用其 macOS 官方动态库（`libbass.dylib`、`libbassmix.dylib`、`libbassflac.dylib`），**仅限免费、非商业用途**；商业使用须向 Un4seen Developments 购买授权。MIT 许可不涵盖 BASS 原生库。
+- **Avalonia**（MIT）、**ManagedBass / ManagedBass.Mix**（MIT）、**QRCoder**（MIT）、**.NET 10**（MIT）。
+- 详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
-6. **隐私与用户责任**
-   - 本项目**不含任何数据采集、行为遥测或第三方统计上报**；用户登录凭证（Session / Cookie）、本地设置与封面缩略图缓存仅保存在用户本机 `%AppData%\CloudLitePlayer\` 目录中，作者无法也不会获取您的任何账号信息。
-   - 用户在使用本项目时，应自觉遵守所在国家或地区的法律法规及所接入音乐平台的用户服务协议。下载、编译或使用本项目即视为您已充分理解并同意上述全部声明，因违反相关法律法规或平台协议所产生的一切后果由使用者本人承担。
+### 免责声明（摘录自上游，务必阅读）
+1. 本项目为个人学习与开源交流项目，免费、非商业，不提供 VIP 破解、加密音频解密、付费内容绕过或第三方音源劫持；所有受版权保护的音频、歌词、封面与歌单数据均由用户通过本人合法账号直接访问官方接口获取，本项目不托管、不存储、不分发任何版权内容。
+2. 请使用本人合法账号并遵守所在地区法律法规及网易云音乐、QQ 音乐的用户协议；因使用本项目产生的一切后果由使用者自行承担。
+3. 软件中出现的第三方平台名称与标识仅用于区分音源，其商标与知识产权归各自权利人所有；本项目与网易云音乐、QQ 音乐无任何官方关联。
+4. 完整条款请见 [`docs/README-Windows.md`](docs/README-Windows.md) 中的免责声明章节（与上游保持一致）。
 
 ---
 
 ## 致谢
 
-- 感谢 **1 群的三无青年** 在沉浸歌词页与侧边栏交互/动效方面提供的优化参考与建议；
-- 感谢 [@ShenFengDev](https://github.com/ShenFengDev) 提交并合并 [PR #12](https://github.com/i-han9/PureTune/pull/12)，贡献了 PC 协议登录、音质设置与 Windows 任务栏封面预览/缩略图控制功能。
-
----
-
-## Author & 交流反馈
-
-- **Author**: **i-han9**（[项目主页](https://github.com/i-han9/PureTune)）
-- **QQ 交流群**：`1137872891`
+- 感谢上游作者 **[i-han9](https://github.com/i-han9/PureTune)** 及贡献者（包括 PR #12 的 @ShenFengDev）完成 PureTune 的协议、音频引擎与界面设计，本 macOS 版直接复用了其核心代码与产品思路；
+- 感谢 **Un4seen Developments** 提供 BASS 音频引擎、**Avalonia** 提供跨平台原生界面框架；
+- 上游交流群：`1137872891`（QQ 群）；macOS 适配相关问题请优先在本仓库提交 Issue。
