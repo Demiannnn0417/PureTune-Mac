@@ -177,7 +177,7 @@ public sealed partial class MainWindow
     private Button SegButton(string label, bool active, Action click)
     {
         var t = AppTheme.Current;
-        return Ui.Btn(Ui.Text(label, 12, FontWeight.SemiBold, Ui.B(active ? Colors.White : t.TextSecondary)), click, "chip",
+        return Ui.Btn(Ui.Text(label, 12, FontWeight.SemiBold, Ui.B(active ? t.OnAccent : t.TextSecondary)), click, "chip",
             bg: active ? Ui.B(t.Accent) : Brushes.Transparent, radius: 9, padding: new Thickness(12, 4), height: 26);
     }
 

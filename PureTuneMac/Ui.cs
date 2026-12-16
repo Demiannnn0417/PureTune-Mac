@@ -110,7 +110,7 @@ public static class Ui
     public static Button LabeledButton(string label, string? icon, Action click, bool primary = false,
         string? tip = null, double height = 38, double? width = null)
     {
-        var fg = primary ? Brushes.White : B(T.TextPrimary);
+        var fg = primary ? B(T.OnAccent) : B(T.TextPrimary);
         var content = Row(7,
             icon != null ? Icon(icon, 17, fg) : null,
             Text(label, 13, FontWeight.SemiBold, fg));
@@ -132,6 +132,26 @@ public static class Ui
             bg: bg.HasValue && !hoverOnly ? B(bg.Value) : Brushes.Transparent, radius: radius,
             padding: new Thickness(0), width: size, height: size, tip: tip);
         return btn;
+    }
+
+    /// <summary>Recolours nested text/icon content inside a button (used when active pill state flips).</summary>
+    public static void RecolorContent(Control? root, IBrush brush)
+    {
+        switch (root)
+        {
+            case null: return;
+            case TextBlock tb: tb.Foreground = brush; return;
+            case Path path: path.Fill = brush; return;
+            case Panel panel:
+                foreach (var child in panel.Children) RecolorContent(child, brush);
+                return;
+            case Decorator decorator when decorator.Child is Control c:
+                RecolorContent(c, brush);
+                return;
+            case ContentControl cc when cc.Content is Control inner:
+                RecolorContent(inner, brush);
+                return;
+        }
     }
 
     public static Border Card(Control? child = null, Thickness? padding = null, double radius = 18,

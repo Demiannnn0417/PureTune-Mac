@@ -229,9 +229,13 @@ public sealed partial class MainWindow
     private static void UpdateLyricsToggleButton(Button? btn, bool active, bool available, string tip)
     {
         if (btn == null) return;
+        var t = AppTheme.Current;
         btn.Background = active
-            ? AppTheme.Brush(AppTheme.Current.Accent)
+            ? AppTheme.Brush(t.Accent)
             : AppTheme.Brush(AppTheme.C("#24FFFFFF"));
+        Ui.RecolorContent(btn.Content as Control, active
+            ? AppTheme.Brush(t.OnAccent)
+            : AppTheme.Brush(AppTheme.C("#E6FFFFFF")));
         btn.Opacity = available ? 1.0 : (active ? 0.72 : 0.55);
         ToolTip.SetTip(btn, tip);
     }
@@ -260,7 +264,7 @@ public sealed partial class MainWindow
     private void UpdateImmersivePlayState()
     {
         if (_immPlayBtn != null)
-            _immPlayBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 24, Brushes.White);
+            _immPlayBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 24, Ui.B(AppTheme.Current.OnAccent));
         if (_immLikeBtn != null && _currentTrack != null)
         {
             bool liked = IsTrackLiked(_currentTrack);
@@ -301,7 +305,7 @@ public sealed partial class MainWindow
 
     private Button GlassPill(string label, string? icon, bool active, Action click, string? tip = null, Color? accent = null)
     {
-        var fg = active ? Brushes.White : AppTheme.Brush(AppTheme.C("#E6FFFFFF"));
+        var fg = active ? AppTheme.Brush(AppTheme.Current.OnAccent) : AppTheme.Brush(AppTheme.C("#E6FFFFFF"));
         var content = Ui.Row(6,
             icon != null ? Ui.Icon(icon, 15, fg) : null,
             Ui.Text(label, 12.5, FontWeight.SemiBold, fg));
@@ -315,7 +319,7 @@ public sealed partial class MainWindow
 
     private Button GlassIcon(string icon, string tip, Action click, bool active = false, double size = 36, double iconSize = 18)
     {
-        var fg = active ? Brushes.White : AppTheme.Brush(AppTheme.C("#E6FFFFFF"));
+        var fg = active ? AppTheme.Brush(AppTheme.Current.OnAccent) : AppTheme.Brush(AppTheme.C("#E6FFFFFF"));
         var btn = Ui.Btn(Ui.Icon(icon, iconSize, fg), click, "pill",
             bg: AppTheme.Brush(active ? AppTheme.Current.Accent : AppTheme.C("#24FFFFFF")), radius: size / 2, width: size, height: size,
             padding: new Thickness(0), tip: tip);
@@ -421,12 +425,12 @@ public sealed partial class MainWindow
             // Compact transport strip centered at bottom of lyrics view
             var transport = Ui.Row(10,
                 GlassIcon(Icons.Prev, "上一首", () => _ = PreviousTrackAsync(), size: 34, iconSize: 17),
-                _immPlayBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 19, Brushes.White), () => _ = TogglePlayPauseAsync(),
+                _immPlayBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 19, Ui.B(AppTheme.Current.OnAccent)), () => _ = TogglePlayPauseAsync(),
                     "pill", width: 42, height: 42, bg: AppTheme.Brush(AppTheme.C("#FFFFFFFF")), radius: 21, padding: new Thickness(0)),
                 GlassIcon(Icons.Next, "下一首", () => _ = NextTrackAsync(), size: 34, iconSize: 17));
             // re-tint play icon because button background is translucent white (use regular play button accent instead)
             _immPlayBtn.Background = AppTheme.Brush(AppTheme.Current.Accent);
-            _immPlayBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Brushes.White);
+            _immPlayBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Ui.B(AppTheme.Current.OnAccent));
             transport.HorizontalAlignment = HorizontalAlignment.Center;
             bottomBar.Children.Add(transport);
         }
@@ -825,7 +829,7 @@ public sealed partial class MainWindow
         // Controls
         _immLikeBtn = GlassIcon(IsTrackLiked(track ?? new TrackItem()) ? Icons.Heart : Icons.HeartOutline, "喜欢", () => _ = ToggleLikeCurrentAsync(), size: 42, iconSize: 21);
         _immLikeBtn.Background = TrackLikeBg(track);
-        _immPlayBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 25, Brushes.White), () => _ = TogglePlayPauseAsync(),
+        _immPlayBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 25, Ui.B(t.OnAccent)), () => _ = TogglePlayPauseAsync(),
             "pill", width: 60, height: 60, bg: AppTheme.Brush(t.Accent), radius: 30, padding: new Thickness(0));
         var controls = Ui.Row(16,
             GlassIcon(Icons.Prev, "上一首", () => _ = PreviousTrackAsync(), size: 44, iconSize: 24),

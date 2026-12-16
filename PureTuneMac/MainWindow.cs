@@ -197,6 +197,7 @@ public sealed partial class MainWindow : Window
     {
         AppPaths.EnsureDirectories();
         _settings = AppSettingsService.Load();
+        _settings.ThemePreset = AppTheme.NormalizeKey(_settings.ThemePreset);
         _isSidebarCollapsed = _settings.IsSidebarCollapsed;
         _activeSource = ResolveInitialSource(_settings);
         AppTheme.Apply(_settings.ThemePreset);
@@ -430,7 +431,7 @@ public sealed partial class MainWindow : Window
         if (!_settings.EnableAmbientMotion && _settings.CoverAmbientOnHome) { /* still draw static */ }
         Color c1, c2, c3, c4;
         var t = AppTheme.Current;
-        if (_settings.CoverAmbientOnHome)
+        if (_settings.CoverAmbientOnHome && (t.Key == "Dynamic" || _currentTrack != null))
         {
             c1 = AppTheme.FromRgb(AppTheme.Palette.Primary);
             c2 = AppTheme.FromRgb(AppTheme.Palette.Secondary);
@@ -439,9 +440,19 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            c1 = t.Accent; c2 = t.Swatch2; c3 = t.Accent; c4 = t.Swatch2;
+            // Theme-native atmosphere keeps Spotify green / Apple Music red / neutral surfaces recognisable before playback.
+            c1 = t.Accent; c2 = t.Swatch2; c3 = t.AccentHover;
+            c4 = t.IsDark ? AppTheme.Lighten(t.Swatch2, 0.18) : AppTheme.Lighten(t.Accent, 0.24);
         }
-        double strength = t.IsDark ? 0.55 : 0.30;
+        double strength = t.Key switch
+        {
+            "AppleMusic" => 0.18,
+            "AppleMusicDark" => 0.34,
+            "Spotify" => 0.42,
+            "SpotifyLight" => 0.22,
+            "Dynamic" => 0.55,
+            _ => t.IsDark ? 0.55 : 0.30
+        };
         var defs = new (Color c, double size, double x, double y, HorizontalAlignment h, VerticalAlignment v)[]
         {
             (c1, 620, -140, -150, HorizontalAlignment.Left, VerticalAlignment.Top),
@@ -511,7 +522,7 @@ public sealed partial class MainWindow : Window
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops = { new GradientStop(t.Accent, 0), new GradientStop(t.AccentHover, 1) }
             },
-            Child = Ui.Icon(Icons.Note, 19, Brushes.White),
+            Child = Ui.Icon(Icons.Note, 19, Ui.B(t.OnAccent)),
             VerticalAlignment = VerticalAlignment.Center
         };
         var brandRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Height = 38 };
@@ -641,7 +652,7 @@ public sealed partial class MainWindow : Window
     {
         var t = AppTheme.Current;
         bool active = _activeSource == source;
-        var btn = Ui.Btn(Ui.Text(label, 12.5, FontWeight.SemiBold, active ? Brushes.White : Ui.B(t.TextSecondary)),
+        var btn = Ui.Btn(Ui.Text(label, 12.5, FontWeight.SemiBold, active ? Ui.B(t.OnAccent) : Ui.B(t.TextSecondary)),
             () => _ = SwitchSourceAsync(source), "chip",
             bg: active ? Ui.B(t.Accent) : Brushes.Transparent, radius: 9,
             padding: new Thickness(0), height: 28);
@@ -877,7 +888,7 @@ public sealed partial class MainWindow : Window
         _searchBox.GotFocus += (_, _) => searchWrap.BorderBrush = Ui.B(t.Accent);
         _searchBox.LostFocus += (_, _) => { searchWrap.BorderBrush = Ui.B(t.Border); HideSearchSuggest(); };
 
-        _updateTopBtn = Ui.Btn(Ui.Row(5, Ui.Icon(Icons.Download, 14, Brushes.White), Ui.Text("发现新版本", 12, FontWeight.SemiBold, Brushes.White)),
+        _updateTopBtn = Ui.Btn(Ui.Row(5, Ui.Icon(Icons.Download, 14, Ui.B(t.OnAccent)), Ui.Text("发现新版本", 12, FontWeight.SemiBold, Ui.B(t.OnAccent))),
             OpenUpdateDetails, "chip", bg: Ui.B(t.Accent), radius: 17, padding: new Thickness(11, 0), height: 34,
             tip: "发现新版本，点击查看更新详情");
         _updateTopBtn.IsVisible = _updateAvailable;
@@ -991,7 +1002,7 @@ public sealed partial class MainWindow : Window
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _modeBtn = Ui.IconButton(PlayModeIcon(_player.Mode), PlayModeTip(_player.Mode), CyclePlayMode, 32, 18, t.TextSecondary, t.Hover, 9);
         var prev = Ui.IconButton(Icons.Prev, "上一首", () => _ = PreviousTrackAsync(), 34, 21, t.TextPrimary, t.Hover, 10);
-        _playPauseBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Brushes.White), () => _ = TogglePlayPauseAsync(),
+        _playPauseBtn = Ui.Btn(Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Ui.B(t.OnAccent)), () => _ = TogglePlayPauseAsync(),
             "primary", width: 42, height: 42, bg: Ui.B(t.Accent), radius: 21, padding: new Thickness(0), tip: _player.IsPlaying ? "暂停" : "播放");
         var next = Ui.IconButton(Icons.Next, "下一首", () => _ = NextTrackAsync(), 34, 21, t.TextPrimary, t.Hover, 10);
         _lyricsBtn = Ui.IconButton(Icons.Lyrics, "歌词页", ToggleLyricsView, 32, 19,
@@ -1346,7 +1357,7 @@ public sealed partial class MainWindow : Window
         }
         if (_playPauseBtn != null)
         {
-            _playPauseBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Brushes.White);
+            _playPauseBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Ui.B(AppTheme.Current.OnAccent));
             ToolTip.SetTip(_playPauseBtn, _player.IsPlaying ? "暂停" : "播放");
         }
         if (_modeBtn != null)
@@ -1366,7 +1377,7 @@ public sealed partial class MainWindow : Window
     private void UpdatePlayButton()
     {
         if (_playPauseBtn == null) return;
-        _playPauseBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Brushes.White);
+        _playPauseBtn.Content = Ui.Icon(_player.IsPlaying ? Icons.Pause : Icons.Play, 20, Ui.B(AppTheme.Current.OnAccent));
         ToolTip.SetTip(_playPauseBtn, _player.IsPlaying ? "暂停" : "播放");
     }
 

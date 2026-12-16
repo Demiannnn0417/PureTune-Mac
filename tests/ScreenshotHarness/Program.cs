@@ -49,6 +49,7 @@ public static class Program
                     else if (mode == "resize") await RunResize(window, outDir);
                     else if (mode == "verify") await RunVerify(window, outDir);
                     else if (mode == "toggles") await RunToggles(window, outDir);
+                    else if (mode == "themes") await RunThemes(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -320,6 +321,34 @@ public static class Program
         Capture(window, outDir, "toggles-plain-roma-on");
     }
 
+    static async Task RunThemes(MainWindow window, string outDir)
+    {
+        await Task.Delay(500);
+        foreach (var key in new[] { "AppleMusic", "AppleMusicDark", "Spotify", "SpotifyLight", "Dynamic", "WarmSand" })
+        {
+            window.DebugSetTheme(key);
+            await Task.Delay(900);
+            Capture(window, outDir, "theme-" + key + "-home");
+            window.DebugShowSettings("appearance");
+            await Task.Delay(300);
+            Capture(window, outDir, "theme-" + key + "-settings");
+            window.DebugCloseDialog();
+            await Task.Delay(200);
+        }
+        // Lyrics page appearance for Apple Music dark and Spotify (pills, play button contrast)
+        window.DebugSetTheme("Spotify");
+        window.DebugLoadFakeTrack(true);
+        await Task.Delay(420);
+        Capture(window, outDir, "theme-Spotify-lyrics");
+        window.DebugCloseDialog();
+        Call(window, "CloseLyricsView");
+        await Task.Delay(300);
+        window.DebugSetTheme("AppleMusic");
+        window.DebugLoadFakeTrack(true);
+        await Task.Delay(420);
+        Capture(window, outDir, "theme-AppleMusic-lyrics");
+    }
+
     static async Task RunResize(MainWindow window, string outDir)
     {
         window.Width = 1040; window.Height = 680;
@@ -451,7 +480,7 @@ public static class Program
         var cover = pl.FirstOrDefault()?.CoverUrl;
         Avalonia.Media.Imaging.Bitmap? bmp = cover != null ? await CoverService.Shared.GetAsync(cover, 500) : null;
         var palette = CoverService.ExtractPalette(bmp);
-        window.DebugSetTheme("Carbon");
+        window.DebugSetTheme("AppleMusicDark");
         await Task.Delay(400);
         Capture(window, outDir, "carbon-home");
         window.DebugSetTheme("Dynamic", palette);

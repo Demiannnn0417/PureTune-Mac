@@ -447,12 +447,12 @@ public sealed partial class MainWindow
     private Border BuildDailyBanner()
     {
         var t = AppTheme.Current;
-        Color bg1 = t.IsDark ? AppTheme.Mix(t.Card, t.Accent, 0.18) : AppTheme.C("#F4FFFFFF");
-        Color bg2 = t.IsDark ? AppTheme.Mix(t.Card, t.Swatch2, 0.14) : AppTheme.C("#D9FFF7F5");
+        Color bg1 = t.IsDark ? AppTheme.Mix(t.Card, t.Accent, t.Key == "Spotify" ? 0.12 : 0.16) : AppTheme.Mix(Colors.White, t.Accent, 0.035);
+        Color bg2 = t.IsDark ? AppTheme.Mix(t.Card, t.Swatch2, t.Key == "Spotify" ? 0.08 : 0.12) : AppTheme.Mix(Colors.White, t.Swatch2, 0.075);
         var card = new Border
         {
             CornerRadius = new CornerRadius(24),
-            BorderBrush = Ui.B(t.IsDark ? t.Border : AppTheme.C("#30FFFFFF")),
+            BorderBrush = Ui.B(t.Border),
             BorderThickness = new Thickness(1),
             Background = new LinearGradientBrush
             {
@@ -644,7 +644,7 @@ public sealed partial class MainWindow
         }
         var playBtn = new Button
         {
-            Content = Ui.Icon(Icons.Play, 16, Brushes.White),
+            Content = Ui.Icon(Icons.Play, 16, Ui.B(t.OnAccent)),
             Background = Ui.B(t.Accent), Width = 34, Height = 34,
             CornerRadius = new CornerRadius(17), Padding = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
@@ -677,7 +677,7 @@ public sealed partial class MainWindow
         var cover = Ui.Cover(pl.ThumbCoverUrl, size, 16, Icons.Stats);
         cover.Cursor = new Cursor(StandardCursorType.Hand);
         cover.PointerPressed += (_, _) => _ = OpenPlaylistAsync(pl, pushHistory: true);
-        var badge = Ui.Pill(string.IsNullOrWhiteSpace(pl.UpdateFrequency) ? "榜单" : pl.UpdateFrequency, AppTheme.WithAlpha(t.Accent, 0.92), Colors.White, 10, 20, 8);
+        var badge = Ui.Pill(string.IsNullOrWhiteSpace(pl.UpdateFrequency) ? "榜单" : pl.UpdateFrequency, AppTheme.WithAlpha(t.Accent, 0.92), t.OnAccent, 10, 20, 8);
         badge.HorizontalAlignment = HorizontalAlignment.Left;
         badge.VerticalAlignment = VerticalAlignment.Top;
         badge.Margin = new Thickness(8, 8, 0, 0);

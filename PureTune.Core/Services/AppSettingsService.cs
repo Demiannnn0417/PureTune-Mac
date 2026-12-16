@@ -6,11 +6,11 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.3.5";
+    public const string CurrentAppVersion = "1.4.0";
 
     public string LastSeenVersion { get; set; } = string.Empty;
-    // RosePaper (默认绯红浅白), Porcelain, WarmSand, Carbon, PureBlack, Dynamic
-    public string ThemePreset { get; set; } = "RosePaper";
+    // AppleMusic (默认 Apple Music 浅色), AppleMusicDark, Spotify, SpotifyLight, Dynamic, WarmSand
+    public string ThemePreset { get; set; } = "AppleMusic";
     // "CinematicCover"（流光氛围）或 "DominantBlur"（主色纯晕）
     public string LyricsBackgroundStyle { get; set; } = "CinematicCover";
     // 全局液态毛玻璃画质档位："Off"（关 - 极速） / "Standard"（标准 - 默认） / "High"（强 - 实时液态折射）

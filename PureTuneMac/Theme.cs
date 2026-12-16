@@ -10,7 +10,7 @@ public sealed record ThemePalette(
     Color Bg1, Color Bg2, Color Sidebar1, Color Sidebar2, Color TopBar,
     Color Surface, Color Surface2, Color Card, Color CardHover,
     Color TextPrimary, Color TextSecondary, Color TextMuted,
-    Color Accent, Color AccentHover, Color AccentSoft,
+    Color Accent, Color AccentHover, Color AccentSoft, Color OnAccent,
     Color Border, Color Hover, Color InputBg, Color Track, Color TrackFill,
     Color PlayerBg, Color ChipBg, Color Danger, Color Good,
     Color Swatch1, Color Swatch2);
@@ -19,7 +19,7 @@ public static class AppTheme
 {
     public static readonly IReadOnlyList<string> Order = new[]
     {
-        "RosePaper", "Porcelain", "WarmSand", "Carbon", "PureBlack", "Dynamic"
+        "AppleMusic", "AppleMusicDark", "Spotify", "SpotifyLight", "Dynamic", "WarmSand"
     };
 
     public static ThemePalette Current { get; private set; } = null!;
@@ -29,7 +29,7 @@ public static class AppTheme
     static AppTheme()
     {
         // Static fields initialise in textual order; assign after the palette singletons exist.
-        Current = RosePaper;
+        Current = AppleMusic;
     }
 
     public static Color C(string hex) => Color.Parse(hex);
@@ -44,78 +44,103 @@ public static class AppTheme
     public static IBrush Brush(Color c) => new SolidColorBrush(c);
     public static IBrush Brush(Color c, double opacity) => new SolidColorBrush(WithAlpha(c, opacity));
 
-    public static readonly ThemePalette RosePaper = new(
-        "RosePaper", "雅致红白", "绯红浅白 · 默认", false,
-        C("#FBF5F3"), C("#F3E3E0"), C("#F8ECEA"), C("#F1DFDC"), C("#CCF9EFED"),
-        C("#D9FFFFFF"), C("#B8FFFFFF"), C("#E6FFFFFF"), C("#F2FFFFFF"),
-        C("#241C1E"), C("#77696D"), C("#A59599"),
-        C("#F5284A"), C("#FF4A68"), C("#1FF5284A"),
-        C("#1A2B1B1E"), C("#12000000"), C("#A6FFFFFF"), C("#24000000"), C("#C43B3336"),
-        C("#F7FFFFFF"), C("#14000000"), C("#E5484D"), C("#2FA36B"),
-        C("#F5284A"), C("#FF9A6B"));
+    // Apple Music inspired light theme: clean white / system gray surfaces with Apple Music red.
+    public static readonly ThemePalette AppleMusic = new(
+        "AppleMusic", "Apple Music 浅色", "纯白通透 · 苹果音乐红", false,
+        C("#FAFAFC"), C("#F2F2F7"), C("#FFFFFF"), C("#F4F4F7"), C("#CCFAFAFC"),
+        C("#F2F2F7"), C("#F7F7FA"), C("#FFFFFF"), C("#F5F5F7"),
+        C("#1C1C1E"), C("#636366"), C("#8E8E93"),
+        C("#FA2D48"), C("#FF4863"), C("#1FFA2D48"), C("#FFFFFF"),
+        C("#1F3C3C43"), C("#0F3C3C43"), C("#F2F2F7"), C("#E5E5EA"), C("#D1D1D6"),
+        C("#F7FFFFFF"), C("#F2F2F7"), C("#FF3B30"), C("#34C759"),
+        C("#FA2D48"), C("#FF6482"));
 
-    public static readonly ThemePalette Porcelain = new(
-        "Porcelain", "极简纯白", "干净通透 · 日光", false,
-        C("#F7F8FA"), C("#ECEEF3"), C("#F3F4F7"), C("#E9EBF0"), C("#D9F7F8FA"),
-        C("#E6FFFFFF"), C("#CCFFFFFF"), C("#F7FFFFFF"), C("#FFFFFF"),
-        C("#18191D"), C("#686C77"), C("#9B9FAA"),
-        C("#F5284A"), C("#FF4664"), C("#18F5284A"),
-        C("#16202028"), C("#0F000000"), C("#B3FFFFFF"), C("#1F000000"), C("#BF343840"),
-        C("#FAFFFFFF"), C("#11000000"), C("#E5484D"), C("#2FA36B"),
-        C("#F5284A"), C("#6B8AFD"));
+    // Apple Music inspired dark theme: true black canvas, #1C1C1E cards and Apple Music red.
+    public static readonly ThemePalette AppleMusicDark = new(
+        "AppleMusicDark", "Apple Music 深色", "深空黑胶 · 苹果音乐红", true,
+        C("#0C0C0E"), C("#000000"), C("#161618"), C("#0C0C0E"), C("#CC0C0C0E"),
+        C("#CC1C1C1E"), C("#992C2C2E"), C("#F21C1C1E"), C("#FA2C2C2E"),
+        C("#F5F5F7"), C("#AEAEB2"), C("#7C7C82"),
+        C("#FA2D48"), C("#FF4F68"), C("#2BFA2D48"), C("#FFFFFF"),
+        C("#1FFFFFFF"), C("#17FFFFFF"), C("#F21C1C1E"), C("#2C2C2E"), C("#3A3A3C"),
+        C("#F01C1C1E"), C("#2C2C2E"), C("#FF453A"), C("#32D74B"),
+        C("#FA2D48"), C("#FF6482"));
+
+    // Spotify inspired dark theme: #121212 canvas, #181818 cards, Spotify green accent.
+    public static readonly ThemePalette Spotify = new(
+        "Spotify", "Spotify 暗夜", "经典黑绿 · 声场沉浸", true,
+        C("#121212"), C("#0B0B0B"), C("#000000"), C("#070707"), C("#CC121212"),
+        C("#CC181818"), C("#99282828"), C("#F2181818"), C("#FF282828"),
+        C("#FFFFFF"), C("#B3B3B3"), C("#7A7A7A"),
+        C("#1DB954"), C("#1ED760"), C("#1FFFFFFF"), C("#000000"),
+        C("#1AFFFFFF"), C("#17FFFFFF"), C("#F2242424"), C("#3E3E3E"), C("#5A5A5A"),
+        C("#F0181818"), C("#282828"), C("#F15E6C"), C("#1DB954"),
+        C("#1DB954"), C("#1ED760"));
+
+    // Spotify inspired light theme: warm paper white with a deeper forest green for readable contrast.
+    public static readonly ThemePalette SpotifyLight = new(
+        "SpotifyLight", "Spotify 浅色", "柔白纸感 · 森林绿意", false,
+        C("#F8F8F5"), C("#EDEDE8"), C("#FFFFFF"), C("#F3F3EF"), C("#CCF8F8F5"),
+        C("#F1F1EC"), C("#FFFFFF"), C("#FFFFFF"), C("#F4F4F0"),
+        C("#121212"), C("#5A5A5A"), C("#868686"),
+        C("#0F8A3E"), C("#16A34A"), C("#12000000"), C("#FFFFFF"),
+        C("#1F000000"), C("#0F000000"), C("#F1F1EC"), C("#E2E2DC"), C("#CFCFC8"),
+        C("#F7FFFFFF"), C("#F1F1EC"), C("#E5484D"), C("#1DB954"),
+        C("#1DB954"), C("#0F8A3E"));
 
     public static readonly ThemePalette WarmSand = new(
         "WarmSand", "暖纸素白", "温柔纸感 · 暖调", false,
         C("#F8F2E7"), C("#EADDC7"), C("#F4EBDD"), C("#E8DBC6"), C("#CCF6EFE3"),
         C("#D9FFFBF2"), C("#B8FFFBF2"), C("#EEFFFCF5"), C("#F7FFFDF8"),
         C("#2E261B"), C("#7A6C59"), C("#A69784"),
-        C("#D9572B"), C("#EB6D3E"), C("#1FD9572B"),
+        C("#D9572B"), C("#EB6D3E"), C("#1FD9572B"), C("#FFFFFF"),
         C("#1F3A2C18"), C("#12000000"), C("#A6FFFBF3"), C("#243A2C18"), C("#C2554632"),
         C("#F9FFFCF5"), C("#153A2C18"), C("#D9534F"), C("#3C9A68"),
         C("#D9572B"), C("#E9B44C"));
-
-    public static readonly ThemePalette Carbon = new(
-        "Carbon", "石墨深灰", "沉稳护眼 · 暗色", true,
-        C("#181A20"), C("#111217"), C("#16181E"), C("#101116"), C("#CC15171D"),
-        C("#CC20232B"), C("#99262A33"), C("#E6252831"), C("#F22C303B"),
-        C("#F4F5F7"), C("#A8ADBA"), C("#707688"),
-        C("#FF4D6D"), C("#FF6B86"), C("#29FF4D6D"),
-        C("#1FFFFFFF"), C("#17FFFFFF"), C("#661C1F27"), C("#26FFFFFF"), C("#DCEBECF2"),
-        C("#EE1E2129"), C("#17FFFFFF"), C("#FF5C5C"), C("#45C486"),
-        C("#FF4D6D"), C("#8B7CFF"));
-
-    public static readonly ThemePalette PureBlack = new(
-        "PureBlack", "纯粹极黑", "OLED 极黑 · 极致", true,
-        C("#050507"), C("#000000"), C("#09090C"), C("#040405"), C("#E6050507"),
-        C("#D9101015"), C("#9914141B"), C("#EB15151C"), C("#F523242E"),
-        C("#F5F5F7"), C("#A1A1AA"), C("#676773"),
-        C("#FF375F"), C("#FF5578"), C("#2BFF375F"),
-        C("#1AFFFFFF"), C("#19FFFFFF"), C("#80111117"), C("#2EFFFFFF"), C("#F0F0F5"),
-        C("#F00D0D11"), C("#1AFFFFFF"), C("#FF5C5C"), C("#45C486"),
-        C("#FF375F"), C("#5E7BFF"));
 
     public static readonly ThemePalette DynamicFallback = new(
         "Dynamic", "流光沉浸", "随封面流动", true,
         C("#15131D"), C("#0B0B11"), C("#111018"), C("#0B0B11"), C("#CC0F0E16"),
         C("#CC1A1824"), C("#99232130"), C("#E621202E"), C("#F22B293B"),
         C("#F6F4FA"), C("#B7B1C8"), C("#817B95"),
-        C("#FF5C7A"), C("#FF7E96"), C("#2BFF5C7A"),
+        C("#FF5C7A"), C("#FF7E96"), C("#2BFF5C7A"), C("#FFFFFF"),
         C("#22FFFFFF"), C("#18FFFFFF"), C("#6615141E"), C("#2AFFFFFF"), C("#E4E0F0"),
         C("#F015141E"), C("#1AFFFFFF"), C("#FF6B7C"), C("#58D69A"),
         C("#FF5C7A"), C("#7E7CFF"));
 
+    /// <summary>Maps legacy theme keys (and unknown values) to the current Spotify / Apple Music inspired catalogue.</summary>
+    public static string NormalizeKey(string? key) => (key ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "porcelain" or "rosepaper" or "applemusic" => "AppleMusic",
+        "carbon" or "applemusicdark" => "AppleMusicDark",
+        "pureblack" or "spotify" => "Spotify",
+        "spotifylight" => "SpotifyLight",
+        "warmsand" => "WarmSand",
+        "dynamic" => "Dynamic",
+        _ => "AppleMusic"
+    };
+
+    public static ThemePalette Preview(string key) => NormalizeKey(key) switch
+    {
+        "AppleMusicDark" => AppleMusicDark,
+        "Spotify" => Spotify,
+        "SpotifyLight" => SpotifyLight,
+        "WarmSand" => WarmSand,
+        "Dynamic" => Current.Key == "Dynamic" ? Current : DynamicFallback,
+        _ => AppleMusic
+    };
+
     public static void Apply(string? key, AmbientPalette? palette = null)
     {
         if (palette != null) Palette = palette;
-        key ??= "RosePaper";
-        Current = key.ToLowerInvariant() switch
+        Current = NormalizeKey(key) switch
         {
-            "porcelain" => Porcelain,
-            "warmsand" => WarmSand,
-            "carbon" => Carbon,
-            "pureblack" => PureBlack,
-            "dynamic" => BuildDynamic(Palette),
-            _ => RosePaper
+            "AppleMusicDark" => AppleMusicDark,
+            "Spotify" => Spotify,
+            "SpotifyLight" => SpotifyLight,
+            "WarmSand" => WarmSand,
+            "Dynamic" => BuildDynamic(Palette),
+            _ => AppleMusic
         };
         // Keep popups, flyouts and default control chrome in sync with our custom palette.
         if (Application.Current != null)

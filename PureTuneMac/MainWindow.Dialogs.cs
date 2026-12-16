@@ -293,7 +293,7 @@ public sealed partial class MainWindow
         brand.Children.Add(new Border
         {
             Width = 36, Height = 36, CornerRadius = new CornerRadius(12),
-            Background = Ui.B(isQq ? t.Swatch2 : t.Accent), Child = Ui.Icon(Icons.Person, 19, Brushes.White)
+            Background = Ui.B(isQq ? t.Swatch2 : t.Accent), Child = Ui.Icon(Icons.Person, 19, Ui.B(t.OnAccent))
         });
         brand.Children.Add(Ui.Col(1, Ui.Text(isQq ? "登录 QQ 音乐" : "登录网易云音乐", 18, FontWeight.Bold),
             Ui.Muted(isQq ? "扫码或粘贴 Cookie，同步歌单与会员音质" : "使用网易云音乐 App 扫码，同步歌单与每日推荐", 11.5)));
@@ -313,7 +313,7 @@ public sealed partial class MainWindow
             {
                 bool active = _qqLoginMode == modes[i].Item1;
                 var mode = modes[i].Item1;
-                var tab = Ui.Btn(Ui.Text(modes[i].Item2, 12.5, FontWeight.SemiBold, Ui.B(active ? Colors.White : t.TextSecondary)),
+                var tab = Ui.Btn(Ui.Text(modes[i].Item2, 12.5, FontWeight.SemiBold, Ui.B(active ? t.OnAccent : t.TextSecondary)),
                     () => SwitchQqLoginMode(mode), "chip", bg: active ? Ui.B(t.Swatch2) : Brushes.Transparent,
                     radius: 9, height: 30, padding: new Thickness(0));
                 Grid.SetColumn(tab, i);
@@ -682,7 +682,7 @@ public sealed partial class MainWindow
     private Button ChoiceChip(string label, bool active, Action click, double height = 30)
     {
         var t = AppTheme.Current;
-        var btn = Ui.Btn(Ui.Text(label, 12.5, FontWeight.SemiBold, Ui.B(active ? Colors.White : t.TextPrimary)), click, "chip",
+        var btn = Ui.Btn(Ui.Text(label, 12.5, FontWeight.SemiBold, Ui.B(active ? t.OnAccent : t.TextPrimary)), click, "chip",
             bg: active ? Ui.B(t.Accent) : Ui.B(t.Surface), radius: height / 2, padding: new Thickness(14, 0), height: height);
         btn.BorderBrush = active ? Brushes.Transparent : Ui.B(t.Border);
         btn.BorderThickness = new Thickness(1);
@@ -700,23 +700,16 @@ public sealed partial class MainWindow
     {
         var t = AppTheme.Current;
         var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
-        stack.Children.Add(Ui.Muted("选择界面主题与背景效果。所有主题都针对 macOS 字体与显示效果进行了重新调校。", 12.5, wrap: true, maxLines: 2));
+        stack.Children.Add(Ui.Muted("以 Apple Music 的纯白 / 深空层次与 Spotify 的黑绿声场为参考重新调校配色；支持浅色与深色外观并即时切换。", 12.5, wrap: true, maxLines: 2));
         stack.Children.Add(SettingsSection("主题配色"));
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 12, RowSpacing = 12 };
         for (int i = 0; i < AppTheme.Order.Count; i++)
         {
             string key = AppTheme.Order[i];
-            ThemePalette p = key switch
-            {
-                "RosePaper" => AppTheme.RosePaper,
-                "Porcelain" => AppTheme.Porcelain,
-                "WarmSand" => AppTheme.WarmSand,
-                "Carbon" => AppTheme.Carbon,
-                "PureBlack" => AppTheme.PureBlack,
-                _ => AppTheme.Current.Key == "Dynamic" ? AppTheme.Current : AppTheme.DynamicFallback
-            };
-            bool active = string.Equals(_settings.ThemePreset, key, StringComparison.OrdinalIgnoreCase) ||
+            ThemePalette p = AppTheme.Preview(key);
+            string normalizedPreset = AppTheme.NormalizeKey(_settings.ThemePreset);
+            bool active = string.Equals(normalizedPreset, key, StringComparison.OrdinalIgnoreCase) ||
                           (key == "Dynamic" && AppTheme.Current.Key == "Dynamic");
             var preview = new Border
             {
@@ -730,6 +723,7 @@ public sealed partial class MainWindow
                 Child = new Border
                 {
                     Width = 52, Height = 28, CornerRadius = new CornerRadius(8), Background = Ui.B(p.Card),
+                    BorderBrush = Ui.B(p.Border), BorderThickness = new Thickness(1),
                     HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8),
                     Child = new Border { Width = 18, Height = 5, CornerRadius = new CornerRadius(3), Background = Ui.B(p.Accent), Margin = new Thickness(5, 0), HorizontalAlignment = HorizontalAlignment.Left }
                 }
@@ -1163,7 +1157,7 @@ public sealed partial class MainWindow
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops = { new GradientStop(t.Accent, 0), new GradientStop(t.AccentHover, 1) }
             },
-            Child = Ui.Icon(Icons.Note, 34, Brushes.White)
+            Child = Ui.Icon(Icons.Note, 34, Ui.B(t.OnAccent))
         };
         stack.Children.Add(logo);
         stack.Children.Add(Ui.Text("PureTune Mac", 22, FontWeight.Bold));
