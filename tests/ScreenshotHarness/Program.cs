@@ -3,6 +3,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CloudLitePlayer.Models;
@@ -211,11 +212,18 @@ public static class Program
         var coverBtn = FindButtonByTip(host, "点击专辑封面进入歌词页");
         Log("cover button found=" + (coverBtn != null));
         if (coverBtn == null) return;
-        coverBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var clickPt = coverBtn.TranslatePoint(new Point(coverBtn.Bounds.Width / 2, coverBtn.Bounds.Height / 2), window) ?? new Point(0, 0);
+        window.MouseMove(clickPt, RawInputModifiers.None);
+        await Task.Delay(60);
+        Capture(window, outDir, "verify-cover-hover");
+        window.MouseDown(clickPt, MouseButton.Left, RawInputModifiers.None);
+        await Task.Delay(30);
+        window.MouseUp(clickPt, MouseButton.Left, RawInputModifiers.None);
         await Task.Delay(30);
         bool open = Field<bool>(window, "_isLyricsOpen");
         var layer = Field<Control?>(window, "_immersiveLayer");
-        Log($"after cover click: open={open} layer={(layer != null)} opacity={layer?.Opacity:F2} transform={(layer?.RenderTransform != null)}");
+        Log($"after real mouse click on cover ({clickPt.X:F1},{clickPt.Y:F1}): open={open} layer={(layer != null)} opacity={layer?.Opacity:F2} transform={(layer?.RenderTransform != null)}");
+        if (!open) { coverBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(30); open = Field<bool>(window, "_isLyricsOpen"); layer = Field<Control?>(window, "_immersiveLayer"); Log($"fallback RaiseEvent: open={open} opacity={layer?.Opacity:F2}"); }
         await Task.Delay(120);
         var layer2 = Field<Control?>(window, "_immersiveLayer");
         Log($"mid open anim: opacity={layer2?.Opacity:F2} transform={(layer2?.RenderTransform != null)}");
