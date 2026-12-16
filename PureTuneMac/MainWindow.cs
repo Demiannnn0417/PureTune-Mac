@@ -348,7 +348,7 @@ public sealed partial class MainWindow : Window
         _playerHost.Margin = new Thickness((_isSidebarCollapsed ? 78 : 256) + 8, 0, 16, 14);
         _playerHost.Height = 92;
 
-        _immersiveHost = new Grid { IsVisible = _isLyricsOpen };
+        _immersiveHost = new Grid { IsVisible = _isLyricsOpen, ClipToBounds = true };
         _queueHost = new Grid { IsVisible = _isQueueOpen };
         _dialogHost = new Grid { IsVisible = false };
         _toastHost = new Grid { IsHitTestVisible = false };

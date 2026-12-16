@@ -114,15 +114,19 @@ public sealed partial class MainWindow
             DispatcherTimer.RunOnce(() => CaptureGlassBackdrop(), TimeSpan.FromMilliseconds(180));
     }
 
+    private double ImmersiveSlideHeight()
+    {
+        if (_immersiveHost.Bounds.Height > 1) return _immersiveHost.Bounds.Height;
+        if (Bounds.Height > 1) return Bounds.Height;
+        return 800;
+    }
+
     private async Task AnimateImmersiveOpenAsync(Control layer, int generation)
     {
-        var scale = new ScaleTransform(1, 1);
-        var translate = new TranslateTransform(0, 0);
-        layer.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
-        layer.RenderTransform = new TransformGroup { Children = { scale, translate } };
-        layer.Opacity = 0;
-        scale.ScaleX = scale.ScaleY = 0.965;
-        translate.Y = 18;
+        // Entering lyrics: pull the whole page up from below the bottom edge of the window.
+        var translate = new TranslateTransform(0, ImmersiveSlideHeight());
+        layer.Opacity = 1;
+        layer.RenderTransform = translate;
         var watch = Stopwatch.StartNew();
         const double durationMs = 340;
         while (true)
@@ -130,34 +134,28 @@ public sealed partial class MainWindow
             if (generation != _immersiveAnimGen) return;
             double t = Math.Clamp(watch.Elapsed.TotalMilliseconds / durationMs, 0, 1);
             double eased = 1 - Math.Pow(1 - t, 3); // cubic ease-out
-            layer.Opacity = eased;
-            scale.ScaleX = scale.ScaleY = 0.965 + 0.035 * eased;
-            translate.Y = 18 * (1 - eased);
+            translate.Y = ImmersiveSlideHeight() * (1 - eased);
             if (t >= 1) break;
             await Task.Delay(15);
         }
         if (generation != _immersiveAnimGen) return;
-        layer.Opacity = 1;
         layer.RenderTransform = null;
     }
 
     private async Task AnimateImmersiveCloseAsync(Control layer, int generation)
     {
-        var watch = Stopwatch.StartNew();
-        // The layer may be replaced mid-flight by RenderImmersive; only animate the one we captured.
-        var scale = new ScaleTransform(1, 1);
+        // Closing lyrics: slide the page back down below the bottom edge, revealing the main page behind it.
         var translate = new TranslateTransform(0, 0);
-        layer.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
-        layer.RenderTransform = new TransformGroup { Children = { scale, translate } };
-        const double durationMs = 220;
+        layer.Opacity = 1;
+        layer.RenderTransform = translate;
+        var watch = Stopwatch.StartNew();
+        const double durationMs = 240;
         while (true)
         {
             if (generation != _immersiveAnimGen) return;
             double t = Math.Clamp(watch.Elapsed.TotalMilliseconds / durationMs, 0, 1);
             double eased = t * t * t; // cubic ease-in
-            layer.Opacity = 1 - eased;
-            scale.ScaleX = scale.ScaleY = 1 - 0.028 * eased;
-            translate.Y = 12 * eased;
+            translate.Y = ImmersiveSlideHeight() * eased;
             if (t >= 1) break;
             await Task.Delay(15);
         }

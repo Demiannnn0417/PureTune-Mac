@@ -159,6 +159,9 @@ public static class Program
         return null;
     }
 
+    static double LayerTranslateY(Control? layer) =>
+        layer?.RenderTransform is Avalonia.Media.TranslateTransform t ? t.Y : 0;
+
     static void LogAlignment(MainWindow window)
     {
         var host = Field<Border>(window, "_playerHost");
@@ -222,15 +225,15 @@ public static class Program
         await Task.Delay(30);
         bool open = Field<bool>(window, "_isLyricsOpen");
         var layer = Field<Control?>(window, "_immersiveLayer");
-        Log($"after real mouse click on cover ({clickPt.X:F1},{clickPt.Y:F1}): open={open} layer={(layer != null)} opacity={layer?.Opacity:F2} transform={(layer?.RenderTransform != null)}");
-        if (!open) { coverBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(30); open = Field<bool>(window, "_isLyricsOpen"); layer = Field<Control?>(window, "_immersiveLayer"); Log($"fallback RaiseEvent: open={open} opacity={layer?.Opacity:F2}"); }
+        Log($"after real mouse click on cover ({clickPt.X:F1},{clickPt.Y:F1}): open={open} layer={(layer != null)} opacity={layer?.Opacity:F2} translateY={LayerTranslateY(layer):F1} (hostH={Field<Grid>(window, "_immersiveHost").Bounds.Height:F1})");
+        if (!open) { coverBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(30); open = Field<bool>(window, "_isLyricsOpen"); layer = Field<Control?>(window, "_immersiveLayer"); Log($"fallback RaiseEvent: open={open} translateY={LayerTranslateY(layer):F1}"); }
         await Task.Delay(120);
         var layer2 = Field<Control?>(window, "_immersiveLayer");
-        Log($"mid open anim: opacity={layer2?.Opacity:F2} transform={(layer2?.RenderTransform != null)}");
+        Log($"mid open anim: opacity={layer2?.Opacity:F2} translateY={LayerTranslateY(layer2):F1} transform={(layer2?.RenderTransform != null)}");
         Capture(window, outDir, "verify-lyrics-mid");
         await Task.Delay(500);
         var layer3 = Field<Control?>(window, "_immersiveLayer");
-        Log($"after open anim: opacity={layer3?.Opacity:F2} transform={(layer3?.RenderTransform != null)} hostVisible={Field<Grid>(window, "_immersiveHost").IsVisible}");
+        Log($"after open anim: opacity={layer3?.Opacity:F2} translateY={LayerTranslateY(layer3):F1} transform={(layer3?.RenderTransform != null)} hostVisible={Field<Grid>(window, "_immersiveHost").IsVisible}");
         Capture(window, outDir, "verify-lyrics-open");
         // close via the top-left "收起歌词" button to exercise the real UI path
         var hostGrid = Field<Grid>(window, "_immersiveHost");
@@ -238,8 +241,11 @@ public static class Program
         Log("close button found=" + (closeBtn != null));
         if (closeBtn != null) closeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Task.Delay(30);
-        Log($"after close click: open={Field<bool>(window, "_isLyricsOpen")} hostVisible={hostGrid.IsVisible} children={hostGrid.Children.Count} hitTest={hostGrid.IsHitTestVisible}");
-        await Task.Delay(320);
+        Log($"after close click: open={Field<bool>(window, "_isLyricsOpen")} hostVisible={hostGrid.IsVisible} children={hostGrid.Children.Count} hitTest={hostGrid.IsHitTestVisible} translateY={LayerTranslateY(hostGrid.Children.Count > 0 ? hostGrid.Children[0] as Control : null):F1}");
+        await Task.Delay(120);
+        Log($"mid close anim: children={hostGrid.Children.Count} translateY={LayerTranslateY(hostGrid.Children.Count > 0 ? hostGrid.Children[0] as Control : null):F1}");
+        Capture(window, outDir, "verify-lyrics-closing");
+        await Task.Delay(240);
         Log($"after close anim: hostVisible={hostGrid.IsVisible} children={hostGrid.Children.Count} hitTest={hostGrid.IsHitTestVisible} open={Field<bool>(window, "_isLyricsOpen")}");
         Capture(window, outDir, "verify-home-after-close");
     }
