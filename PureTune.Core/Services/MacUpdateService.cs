@@ -40,7 +40,9 @@ public sealed class MacUpdateService : IDisposable
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         };
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+        // Per-request timeouts are applied below; the client-wide timeout is disabled so a large DMG
+        // download is not aborted after 20 seconds on slower connections.
+        _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "PureTune-macOS-Updater");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/vnd.github+json");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
@@ -107,7 +109,7 @@ public sealed class MacUpdateService : IDisposable
         string url = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
         try
         {
-            using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
+            using var response = await SendWithTimeoutAsync(token => _http.GetAsync(url, token), ct, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
                 return await TryGetLatestReleaseViaHtmlAsync(architecture, ct).ConfigureAwait(false);
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
@@ -124,11 +126,24 @@ public sealed class MacUpdateService : IDisposable
             }
             return await ParseApiReleaseAsync(response, architecture, ct).ConfigureAwait(false);
         }
-        catch (HttpRequestException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException)
         {
             var fallback = await TryGetLatestReleaseViaHtmlAsync(architecture, ct).ConfigureAwait(false);
             if (fallback != null) return fallback;
-            throw;
+            if (ex is HttpRequestException) throw;
+            throw new HttpRequestException($"检查更新失败：{ex.Message}", ex);
+        }
+    }
+
+    private static async Task<HttpResponseMessage> SendWithTimeoutAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken ct, TimeSpan timeout)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        try { return await send(cts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("更新服务器响应超时");
         }
     }
 
@@ -176,7 +191,7 @@ public sealed class MacUpdateService : IDisposable
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{RepoOwner}/{RepoName}/releases/latest");
             req.Headers.TryAddWithoutValidation("User-Agent", browserUa);
             req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml");
-            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+            using var resp = await SendWithTimeoutAsync(token => _http.SendAsync(req, token), ct, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
             string path = resp.RequestMessage?.RequestUri?.AbsolutePath ?? string.Empty;
             const string marker = "/releases/tag/";
@@ -193,7 +208,7 @@ public sealed class MacUpdateService : IDisposable
             {
                 assetsReq.Headers.TryAddWithoutValidation("User-Agent", browserUa);
                 assetsReq.Headers.TryAddWithoutValidation("Accept", "text/html");
-                using var assetsResp = await _http.SendAsync(assetsReq, ct).ConfigureAwait(false);
+                using var assetsResp = await SendWithTimeoutAsync(token => _http.SendAsync(assetsReq, token), ct, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
                 if (assetsResp.IsSuccessStatusCode)
                 {
                     string html = await assetsResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -214,57 +229,125 @@ public sealed class MacUpdateService : IDisposable
         catch { return null; }
     }
 
-    /// <summary>Downloads an asset to destinationPath with progress reporting and optional sha256 verification.</summary>
+    /// <summary>Returns download URL candidates: China-friendly GitHub mirrors first, official GitHub last.</summary>
+    public static IReadOnlyList<string> GetDownloadCandidates(string downloadUrl)
+    {
+        var list = new List<string>(4);
+        if (downloadUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var prefix in new[] { "https://gh-proxy.com/", "https://ghfast.top/", "https://ghproxy.net/" })
+                list.Add(prefix + downloadUrl);
+        }
+        list.Add(downloadUrl);
+        return list;
+    }
+
+    /// <summary>Downloads an asset to destinationPath with progress reporting, mirror fallback and optional sha256 verification.</summary>
     public async Task DownloadAsync(MacUpdateAsset asset, string destinationPath, IProgress<MacDownloadProgress>? progress = null, CancellationToken ct = default)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destinationPath))!);
         string tempPath = destinationPath + ".part";
-        try
+        Exception? lastError = null;
+
+        foreach (var candidateUrl in GetDownloadCandidates(asset.DownloadUrl))
         {
-            using var response = await _http.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            long total = asset.Size > 0 ? asset.Size : (response.Content.Headers.ContentLength ?? 0);
-            await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-            await using (var target = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                byte[] buffer = new byte[65536];
-                long received = 0;
-                var started = System.Diagnostics.Stopwatch.StartNew();
-                var lastReport = TimeSpan.Zero;
-                while (true)
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                using var request = new HttpRequestMessage(HttpMethod.Get, candidateUrl);
+                request.Headers.TryAddWithoutValidation("Accept", "application/octet-stream");
+                request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36");
+                using var response = await SendWithTimeoutAsync(token => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), ct, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                long total = asset.Size > 0 ? asset.Size : (response.Content.Headers.ContentLength ?? 0);
+                await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                await using (var target = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
                 {
-                    int read = await source.ReadAsync(buffer, ct).ConfigureAwait(false);
-                    if (read <= 0) break;
-                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                    received += read;
-                    var elapsed = started.Elapsed;
-                    if (elapsed - lastReport >= TimeSpan.FromMilliseconds(120))
+                    byte[] buffer = new byte[65536];
+                    long received = 0;
+                    var started = System.Diagnostics.Stopwatch.StartNew();
+                    var lastReport = TimeSpan.Zero;
+                    while (true)
                     {
-                        lastReport = elapsed;
-                        double speed = elapsed.TotalSeconds > 0.05 ? received / elapsed.TotalSeconds : 0;
-                        progress?.Report(new MacDownloadProgress(received, total, speed));
+                        // Abort a stalled mirror after 20 seconds without receiving any bytes and try the next source.
+                        using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        stallCts.CancelAfter(TimeSpan.FromSeconds(20));
+                        int read;
+                        try { read = await source.ReadAsync(buffer, stallCts.Token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            throw new TimeoutException("更新包下载停滞（20 秒无数据）");
+                        }
+                        if (read <= 0) break;
+                        await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        received += read;
+                        var elapsed = started.Elapsed;
+                        if (elapsed - lastReport >= TimeSpan.FromMilliseconds(120))
+                        {
+                            lastReport = elapsed;
+                            double speed = elapsed.TotalSeconds > 0.05 ? received / elapsed.TotalSeconds : 0;
+                            progress?.Report(new MacDownloadProgress(received, total, speed));
+                        }
+                    }
+                    progress?.Report(new MacDownloadProgress(received, total, started.Elapsed.TotalSeconds > 0.05 ? received / started.Elapsed.TotalSeconds : 0));
+                }
+
+                string? expected = null;
+                if (!string.IsNullOrWhiteSpace(asset.Digest) && asset.Digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                    expected = asset.Digest["sha256:".Length..].Trim().ToLowerInvariant();
+                else
+                    // Rate-limited HTML discovery cannot read the API digest field; the release companion
+                    // "<asset>.sha256" file provides the same integrity check.
+                    expected = await TryFetchCompanionSha256Async(asset.DownloadUrl, ct).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(expected))
+                {
+                    string actual = await ComputeSha256HexAsync(tempPath, ct).ConfigureAwait(false);
+                    if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                        lastError = new InvalidDataException($"更新包 SHA-256 校验失败（来源：{new Uri(candidateUrl).Host}）");
+                        continue;
                     }
                 }
-                progress?.Report(new MacDownloadProgress(received, total, started.Elapsed.TotalSeconds > 0.05 ? received / started.Elapsed.TotalSeconds : 0));
+                File.Move(tempPath, destinationPath, overwrite: true);
+                return;
             }
-
-            if (!string.IsNullOrWhiteSpace(asset.Digest) && asset.Digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                string expected = asset.Digest["sha256:".Length..].Trim().ToLowerInvariant();
-                string actual = await ComputeSha256HexAsync(tempPath, ct).ConfigureAwait(false);
-                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(tempPath); } catch { }
-                    throw new InvalidDataException("更新包 SHA-256 校验失败，已取消安装");
-                }
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                throw;
             }
-            File.Move(tempPath, destinationPath, overwrite: true);
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or TaskCanceledException or System.Net.Sockets.SocketException)
+            {
+                lastError = ex;
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            }
         }
-        catch
+
+        if (lastError is InvalidDataException invalid) throw invalid;
+        throw new HttpRequestException($"更新包下载失败（已尝试加速镜像与 GitHub 官方）：{lastError?.Message}", lastError);
+    }
+
+    private async Task<string?> TryFetchCompanionSha256Async(string assetUrl, CancellationToken ct)
+    {
+        foreach (var candidate in GetDownloadCandidates(assetUrl + ".sha256"))
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
-            throw;
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, candidate);
+                req.Headers.TryAddWithoutValidation("Accept", "text/plain, */*");
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36");
+                using var resp = await SendWithTimeoutAsync(token => _http.SendAsync(req, token), ct, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) continue;
+                string text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var match = Regex.Match(text, @"\b[0-9a-fA-F]{64}\b");
+                if (match.Success) return match.Value.ToLowerInvariant();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException or IOException) { }
         }
+        return null;
     }
 
     public static async Task<string> ComputeSha256HexAsync(string path, CancellationToken ct = default)

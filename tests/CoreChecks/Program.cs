@@ -174,6 +174,27 @@ internal static class Program
         try { await service.DownloadAsync(bad, dl + ".bad"); } catch (InvalidDataException) { rejected = true; }
         Check(rejected && !File.Exists(dl + ".bad") && !File.Exists(dl + ".bad.part"), "update download rejects digest mismatch and cleans temp files");
 
+        var candidates = MacUpdateService.GetDownloadCandidates("https://github.com/Demiannnn0417/puretune/releases/download/v1.3.1-macOS/PureTune-v1.3.1-macOS-arm64.dmg");
+        Check(candidates.Count == 4 && candidates[0].StartsWith("https://gh-proxy.com/") && candidates[^1].StartsWith("https://github.com/"),
+            "update download candidates prefer mirrors and fall back to official GitHub");
+        var mirrorAttempts = new List<string>();
+        var mirrorHandler = new FakeUpdateHandler
+        {
+            Responder = req =>
+            {
+                string host = req.RequestUri!.Host;
+                mirrorAttempts.Add(host);
+                if (host.Contains("gh-proxy") || host.Contains("ghfast")) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+            }
+        };
+        using var mirrorService = new MacUpdateService(mirrorHandler);
+        string mirrorOut = Path.Combine(AppPaths.DataDirectory, "updates", "mirror-test.dmg");
+        var mirrorAsset = new MacUpdateAsset("PureTune-v1.4.0-macOS-arm64.dmg", "https://github.com/Demiannnn0417/puretune/releases/download/v1.4.0-macOS/PureTune-v1.4.0-macOS-arm64.dmg", payload.Length, "sha256:" + sha);
+        await mirrorService.DownloadAsync(mirrorAsset, mirrorOut);
+        Check(mirrorAttempts.Count >= 3 && mirrorAttempts[0].Contains("gh-proxy") && File.ReadAllBytes(mirrorOut).SequenceEqual(payload),
+            "update download falls back across mirrors and completes with verified payload");
+
         // GitHub API rate limit (403) fallback: resolve tag from the release redirect and assets from expanded_assets HTML.
         var htmlHandler = new FakeUpdateHandler
         {
