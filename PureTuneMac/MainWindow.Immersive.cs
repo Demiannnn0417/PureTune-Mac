@@ -23,6 +23,8 @@ public sealed partial class MainWindow
     private Button? _immPlayBtn;
     private Button? _immLikeBtn;
     private Button? _immFocusToggle;
+    private Button? _immTransBtn;
+    private Button? _immRomaBtn;
     private TextBlock? _immCurText;
     private TextBlock? _immTotalText;
     private Slider? _immProgress;
@@ -97,7 +99,7 @@ public sealed partial class MainWindow
         _lyricMainTexts.Clear();
         ResetWordRunState();
         _spectrum = null;
-        _immPlayBtn = null; _immLikeBtn = null; _immFocusToggle = null; _immProgress = null; _immVolume = null; _immMuteBtn = null;
+        _immPlayBtn = null; _immLikeBtn = null; _immFocusToggle = null; _immTransBtn = null; _immRomaBtn = null; _immProgress = null; _immVolume = null; _immMuteBtn = null;
         _immCurText = null; _immTotalText = null;
         UpdatePlayerBarVisuals();
         RefreshTopBarButtons();
@@ -163,6 +165,75 @@ public sealed partial class MainWindow
         _immersiveHost.Children.Clear();
         _immersiveHost.IsVisible = false;
         _immersiveHost.IsHitTestVisible = true;
+    }
+
+    private void ToggleLyricsTranslation()
+    {
+        _settings.ShowLyricsTranslation = !_settings.ShowLyricsTranslation;
+        SaveSettings();
+        UpdateLyricsToggleButtons();
+        RefreshLyricsDisplay();
+        RefreshDesktopLyrics();
+        NotifyIfLyricsAuxiliaryMissing(_settings.ShowLyricsTranslation, "trans");
+    }
+
+    private void ToggleLyricsRomaji()
+    {
+        _settings.ShowLyricsRomaji = !_settings.ShowLyricsRomaji;
+        SaveSettings();
+        UpdateLyricsToggleButtons();
+        RefreshLyricsDisplay();
+        NotifyIfLyricsAuxiliaryMissing(_settings.ShowLyricsRomaji, "roma");
+    }
+
+    private void NotifyIfLyricsAuxiliaryMissing(bool enabled, string kind)
+    {
+        if (!enabled) return;
+        if (_lyricsLoading) { ShowToast("歌词正在加载…", 1.6); return; }
+        if (_lyrics.Count == 0) { ShowToast("当前歌曲暂无歌词", 2.0); return; }
+        bool available = kind == "trans" ? _lyrics.Any(l => l.HasTranslation) : _lyrics.Any(l => l.HasRomaji);
+        if (!available)
+            ShowToast(kind == "trans" ? "当前歌词暂无翻译" : "当前歌词暂无音译 / 罗马音", 2.0);
+    }
+
+    /// <summary>Re-renders lyrics after toggling translation or romaji without recreating the whole page.</summary>
+    private void RefreshLyricsDisplay()
+    {
+        if (!_isLyricsOpen) return;
+        if (_isCoverFocus)
+        {
+            RenderImmersive();
+            return;
+        }
+        RenderLyricsIntoHost();
+        int idx = FindActiveLyric(_player.Position);
+        _activeLyric = idx;
+        SetActiveLyricVisual(idx, scrollToActive: true, smooth: false);
+        UpdateLyricsToggleButtons();
+    }
+
+    private void UpdateLyricsToggleButtons()
+    {
+        bool hasTrans = _lyrics.Any(l => l.HasTranslation);
+        bool hasRoma = _lyrics.Any(l => l.HasRomaji);
+        UpdateLyricsToggleButton(_immTransBtn, _settings.ShowLyricsTranslation, hasTrans,
+            _settings.ShowLyricsTranslation
+                ? (hasTrans ? "歌词翻译：已开启 · 点击隐藏" : "歌词翻译：已开启 · 当前歌词暂无译文")
+                : "歌词翻译：已关闭 · 点击显示");
+        UpdateLyricsToggleButton(_immRomaBtn, _settings.ShowLyricsRomaji, hasRoma,
+            _settings.ShowLyricsRomaji
+                ? (hasRoma ? "音译 / 罗马音：已开启 · 点击隐藏" : "音译 / 罗马音：已开启 · 当前歌词暂无音译")
+                : "音译 / 罗马音：已关闭 · 点击显示");
+    }
+
+    private static void UpdateLyricsToggleButton(Button? btn, bool active, bool available, string tip)
+    {
+        if (btn == null) return;
+        btn.Background = active
+            ? AppTheme.Brush(AppTheme.Current.Accent)
+            : AppTheme.Brush(AppTheme.C("#24FFFFFF"));
+        btn.Opacity = available ? 1.0 : (active ? 0.72 : 0.55);
+        ToolTip.SetTip(btn, tip);
     }
 
     private void ToggleCoverFocus()
@@ -268,7 +339,7 @@ public sealed partial class MainWindow
         ResetWordRunState();
         _spectrum = null;
         _lyricsPlaceholder = null;
-        _immPlayBtn = null; _immLikeBtn = null; _immFocusToggle = null; _immCurText = null; _immTotalText = null;
+        _immPlayBtn = null; _immLikeBtn = null; _immFocusToggle = null; _immTransBtn = null; _immRomaBtn = null; _immCurText = null; _immTotalText = null;
         _immProgress = null; _immVolume = null; _immMuteBtn = null; _focusTitleText = null; _focusArtistText = null;
         if (!_isLyricsOpen) return;
 
@@ -316,31 +387,20 @@ public sealed partial class MainWindow
         var topCenter = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
         topBar.Children.Add(topCenter);
 
-        var trButton = GlassPill("译", null, _settings.ShowLyricsTranslation, () =>
-        {
-            _settings.ShowLyricsTranslation = !_settings.ShowLyricsTranslation;
-            SaveSettings();
-            RenderLyricsIntoHost();
-            if (_isCoverFocus) RenderImmersive();
-        }, "显示 / 隐藏歌词翻译");
-        var romaButton = GlassPill("音", null, _settings.ShowLyricsRomaji, () =>
-        {
-            _settings.ShowLyricsRomaji = !_settings.ShowLyricsRomaji;
-            SaveSettings();
-            RenderLyricsIntoHost();
-            if (_isCoverFocus) RenderImmersive();
-        }, "显示 / 隐藏音译 / 罗马音");
+        _immTransBtn = GlassPill("译", null, _settings.ShowLyricsTranslation, ToggleLyricsTranslation, "显示 / 隐藏歌词翻译");
+        _immRomaBtn = GlassPill("音", null, _settings.ShowLyricsRomaji, ToggleLyricsRomaji, "显示 / 隐藏音译 / 罗马音");
         _immFocusToggle = GlassPill(_isCoverFocus ? "歌词模式" : "封面模式", _isCoverFocus ? Icons.Lyrics : Icons.Album, false, ToggleCoverFocus,
             _isCoverFocus ? "返回歌词" : "进入纯享封面模式");
         var topRight = Ui.Row(8,
             GlassPill(_desktopLyrics?.IsVisible == true ? "桌面歌词 开" : "桌面歌词", Icons.Desktop, _desktopLyrics?.IsVisible == true, ToggleDesktopLyrics, "显示 / 隐藏桌面悬浮歌词"),
-            trButton,
-            romaButton,
+            _immTransBtn,
+            _immRomaBtn,
             _immFocusToggle,
             GlassIcon(WindowState == WindowState.FullScreen ? Icons.FullscreenExit : Icons.Fullscreen, "全屏 (F11)", ToggleFullscreen, size: 34, iconSize: 16));
         topRight.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetColumn(topRight, 2);
         topBar.Children.Add(topRight);
+        UpdateLyricsToggleButtons();
         root.Children.Add(topBar);
 
         // Body

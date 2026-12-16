@@ -48,6 +48,7 @@ public static class Program
                     else if (mode == "ui") await RunUi(window, outDir);
                     else if (mode == "resize") await RunResize(window, outDir);
                     else if (mode == "verify") await RunVerify(window, outDir);
+                    else if (mode == "toggles") await RunToggles(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -248,6 +249,75 @@ public static class Program
         await Task.Delay(240);
         Log($"after close anim: hostVisible={hostGrid.IsVisible} children={hostGrid.Children.Count} hitTest={hostGrid.IsHitTestVisible} open={Field<bool>(window, "_isLyricsOpen")}");
         Capture(window, outDir, "verify-home-after-close");
+    }
+
+    static Button? FindButtonByExactText(Control root, string text)
+    {
+        if (root is Button b && TextOf(b).Trim() == text) return b;
+        if (root is Panel p) { foreach (var c in p.Children) { var f = FindButtonByExactText(c, text); if (f != null) return f; } }
+        if (root is Decorator d && d.Child is Control dc) { var f = FindButtonByExactText(dc, text); if (f != null) return f; }
+        if (root is ContentControl cc && cc.Content is Control c2) { var f = FindButtonByExactText(c2, text); if (f != null) return f; }
+        if (root is Border br && br.Child != null) return FindButtonByExactText(br.Child, text);
+        return null;
+    }
+
+    static bool HasText(Control root, string needle)
+    {
+        if (root is TextBlock tb && (tb.Text ?? "").Contains(needle)) return true;
+        if (root is Panel p) { foreach (var c in p.Children) if (HasText(c, needle)) return true; return false; }
+        if (root is Decorator d && d.Child is Control dc) return HasText(dc, needle);
+        if (root is ContentControl cc && cc.Content is Control c2) return HasText(c2, needle);
+        if (root is Border br && br.Child != null) return HasText(br.Child, needle);
+        return false;
+    }
+
+    static async Task RunToggles(MainWindow window, string outDir)
+    {
+        await Task.Delay(700);
+        var settings = Field<AppSettings>(window, "_settings");
+        settings.ShowLyricsTranslation = true;
+        settings.ShowLyricsRomaji = false;
+        window.DebugLoadFakeTrack(false);
+        var lrc = LrcParser.Parse(
+            "[00:01.00]Hello world\n[00:04.00]Second line",
+            "[00:01.00]你好世界\n[00:04.00]第二行",
+            "[00:01.00]he-llo world\n[00:04.00]se-kon-do");
+        typeof(MainWindow).GetField("_lyrics", Flags)!.SetValue(window, lrc);
+        window.DebugShowLyrics();
+        await Task.Delay(420);
+        var host = Field<Grid>(window, "_immersiveHost");
+        var transBtn = FindButtonByExactText(host, "译");
+        var romaBtn = FindButtonByExactText(host, "音");
+        string Bg(Button? b) => b?.Background is Avalonia.Media.ISolidColorBrush sb ? sb.Color.ToString() : "null";
+        void LogState(string tag) => Log($"toggles {tag}: transSetting={settings.ShowLyricsTranslation} romaSetting={settings.ShowLyricsRomaji} transBg={Bg(transBtn)} transOp={transBtn?.Opacity:F2} romaBg={Bg(romaBtn)} romaOp={romaBtn?.Opacity:F2} transText={HasText(host, "你好世界")} romaText={HasText(host, "he-llo")} tipT={ToolTip.GetTip(transBtn!)} tipR={ToolTip.GetTip(romaBtn!)}");
+        LogState("initial");
+        Capture(window, outDir, "toggles-initial");
+        transBtn!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(150);
+        LogState("trans-off");
+        Capture(window, outDir, "toggles-trans-off");
+        transBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(150);
+        LogState("trans-on");
+        romaBtn!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(150);
+        LogState("roma-on");
+        Capture(window, outDir, "toggles-roma-on");
+        romaBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(150);
+        LogState("roma-off");
+        // No-romaji lyrics + clicking romaji on should update button and show explanatory toast
+        var plain = LrcParser.Parse("[00:01.00]晴天 - 周杰伦\n[00:04.00]故事的小黄花", "[00:01.00]Qing Tian\n[00:04.00]Story");
+        typeof(MainWindow).GetField("_lyrics", Flags)!.SetValue(window, plain);
+        Call(window, "RenderLyricsIntoHost");
+        Call(window, "UpdateLyricsToggleButtons");
+        await Task.Delay(120);
+        LogState("plain-initial");
+        romaBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(150);
+        LogState("plain-roma-on");
+        Log("toggles toast=" + ToastText(window));
+        Capture(window, outDir, "toggles-plain-roma-on");
     }
 
     static async Task RunResize(MainWindow window, string outDir)

@@ -939,14 +939,18 @@ public sealed partial class MainWindow
         stack.Children.Add(Ui.SettingRow("显示歌词翻译", "当歌曲提供官方译文时，在原文下方显示翻译。", Ui.ToggleSwitch(_settings.ShowLyricsTranslation, v =>
         {
             _settings.ShowLyricsTranslation = v; SaveSettings();
-            if (_isLyricsOpen) { RenderLyricsIntoHost(); UpdateActiveLyric(_player.Position); }
+            UpdateLyricsToggleButtons();
+            RefreshLyricsDisplay();
+            RefreshDesktopLyrics();
             RenderSettingsDialog();
         })));
         stack.Children.Add(Ui.Separator(2));
         stack.Children.Add(Ui.SettingRow("显示音译 / 罗马音", "当歌曲提供音译（罗马音、粤拼等）时，在歌词下方显示注音。", Ui.ToggleSwitch(_settings.ShowLyricsRomaji, v =>
         {
             _settings.ShowLyricsRomaji = v; SaveSettings();
-            if (_isLyricsOpen) { RenderLyricsIntoHost(); UpdateActiveLyric(_player.Position); }
+            UpdateLyricsToggleButtons();
+            RefreshLyricsDisplay();
+            NotifyIfLyricsAuxiliaryMissing(v, "roma");
             RenderSettingsDialog();
         })));
         stack.Children.Add(Ui.Separator(2));

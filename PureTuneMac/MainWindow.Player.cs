@@ -649,7 +649,11 @@ public sealed partial class MainWindow
         if (cts.IsCancellationRequested || _currentTrack != track) return;
         _activeLyric = -1;
         UpdateActiveLyric(_player.Position);
-        if (_isLyricsOpen) RenderLyricsIntoHost();
+        if (_isLyricsOpen)
+        {
+            RenderLyricsIntoHost();
+            UpdateLyricsToggleButtons();
+        }
         RefreshDesktopLyrics();
     }
 
