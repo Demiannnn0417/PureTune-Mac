@@ -3,6 +3,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CloudLitePlayer.Models;
 using CloudLitePlayer.Services;
@@ -45,6 +46,7 @@ public static class Program
                     else if (mode == "stress") await RunStress(window, outDir);
                     else if (mode == "ui") await RunUi(window, outDir);
                     else if (mode == "resize") await RunResize(window, outDir);
+                    else if (mode == "verify") await RunVerify(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -124,6 +126,114 @@ public static class Program
         if (host.Children.Count == 0) return "-";
         if (host.Children[0] is Border b && b.Child is TextBlock tb) return tb.Text ?? "";
         return "?";
+    }
+
+    static Button? FindButtonByTip(Control root, string tip)
+    {
+        if (root is Button b && ToolTip.GetTip(b) as string == tip) return b;
+        if (root is Panel p) { foreach (var c in p.Children) { var f = FindButtonByTip(c, tip); if (f != null) return f; } }
+        if (root is Decorator d && d.Child is Control dc) { var f = FindButtonByTip(dc, tip); if (f != null) return f; }
+        if (root is ContentControl cc && cc.Content is Control c2) { var f = FindButtonByTip(c2, tip); if (f != null) return f; }
+        if (root is Border br && br.Child != null) return FindButtonByTip(br.Child, tip);
+        return null;
+    }
+
+    static string TextOf(Control c)
+    {
+        if (c is TextBlock tb) return tb.Text ?? "";
+        if (c is Panel p) return string.Join("", p.Children.Select(TextOf));
+        if (c is Decorator d && d.Child is Control dc) return TextOf(dc);
+        if (c is ContentControl cc && cc.Content is Control c2) return TextOf(c2);
+        if (c is Border br && br.Child != null) return TextOf(br.Child);
+        return "";
+    }
+
+    static Button? FindButtonByText(Control root, string text)
+    {
+        if (root is Button b && TextOf(b).Contains(text)) return b;
+        if (root is Panel p) { foreach (var c in p.Children) { var f = FindButtonByText(c, text); if (f != null) return f; } }
+        if (root is Decorator d && d.Child is Control dc) { var f = FindButtonByText(dc, text); if (f != null) return f; }
+        if (root is ContentControl cc && cc.Content is Control c2) { var f = FindButtonByText(c2, text); if (f != null) return f; }
+        if (root is Border br && br.Child != null) return FindButtonByText(br.Child, text);
+        return null;
+    }
+
+    static void LogAlignment(MainWindow window)
+    {
+        var host = Field<Border>(window, "_playerHost");
+        var prog = Field<Slider>(window, "_progressSlider");
+        var vol = Field<Slider>(window, "_volumeSlider");
+        var cur = Field<TextBlock>(window, "_timeCurrentText");
+        var tot = Field<TextBlock>(window, "_timeTotalText");
+        var cover = Field<Control>(window, "_miniCover");
+        var title = Field<TextBlock>(window, "_miniTitle");
+        var root = (Control)window.Content!;
+        void LogC(string name, Control? c)
+        {
+            if (c == null) { Log("align " + name + "=null"); return; }
+            var pt = c.TranslatePoint(new Point(0, 0), root) ?? new Point(0, 0);
+            Log($"align {name}: x={pt.X:F1} y={pt.Y:F1} w={c.Bounds.Width:F1} h={c.Bounds.Height:F1} cy={pt.Y + c.Bounds.Height / 2:F1} cx={pt.X + c.Bounds.Width / 2:F1}");
+        }
+        LogC("playerHost", host);
+        LogC("progressSlider", prog);
+        LogC("timeCurrent", cur);
+        LogC("timeTotal", tot);
+        LogC("volumeSlider", vol);
+        LogC("miniCover", cover);
+        LogC("miniTitle", title);
+        if (host.Bounds.Width > 0)
+        {
+            var hpt = host.TranslatePoint(new Point(0, 0), root) ?? new Point(0, 0);
+            Log($"align playerHost centerX={hpt.X + host.Bounds.Width / 2:F1} centerY={hpt.Y + host.Bounds.Height / 2:F1}");
+            if (prog != null && cur != null && tot != null && vol != null)
+            {
+                var p = prog.TranslatePoint(new Point(0, 0), root)!.Value;
+                var c = cur.TranslatePoint(new Point(0, 0), root)!.Value;
+                var t2 = tot.TranslatePoint(new Point(0, 0), root)!.Value;
+                var v = vol.TranslatePoint(new Point(0, 0), root)!.Value;
+                Log($"align delta progress-row: timeCur={((p.Y + prog.Bounds.Height / 2) - (c.Y + cur.Bounds.Height / 2)):F2} timeTotal={((p.Y + prog.Bounds.Height / 2) - (t2.Y + tot.Bounds.Height / 2)):F2} progressCenterXOffset={(p.X + prog.Bounds.Width / 2) - (hpt.X + host.Bounds.Width / 2):F2}");
+                var q = FindButtonByTip(host, "切换播放音质");
+                var qb = FindButtonByTip(host, "播放队列");
+                var mb = FindButtonByTip(host, "静音") ?? FindButtonByTip(host, "取消静音");
+                LogC("qualityBtn", q);
+                LogC("muteBtn", mb);
+                LogC("queueBtn", qb);
+            }
+        }
+    }
+
+    static async Task RunVerify(MainWindow window, string outDir)
+    {
+        await Task.Delay(800);
+        LogAlignment(window);
+        Capture(window, outDir, "verify-home");
+        var host = Field<Border>(window, "_playerHost");
+        var coverBtn = FindButtonByTip(host, "点击专辑封面进入歌词页");
+        Log("cover button found=" + (coverBtn != null));
+        if (coverBtn == null) return;
+        coverBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(30);
+        bool open = Field<bool>(window, "_isLyricsOpen");
+        var layer = Field<Control?>(window, "_immersiveLayer");
+        Log($"after cover click: open={open} layer={(layer != null)} opacity={layer?.Opacity:F2} transform={(layer?.RenderTransform != null)}");
+        await Task.Delay(120);
+        var layer2 = Field<Control?>(window, "_immersiveLayer");
+        Log($"mid open anim: opacity={layer2?.Opacity:F2} transform={(layer2?.RenderTransform != null)}");
+        Capture(window, outDir, "verify-lyrics-mid");
+        await Task.Delay(500);
+        var layer3 = Field<Control?>(window, "_immersiveLayer");
+        Log($"after open anim: opacity={layer3?.Opacity:F2} transform={(layer3?.RenderTransform != null)} hostVisible={Field<Grid>(window, "_immersiveHost").IsVisible}");
+        Capture(window, outDir, "verify-lyrics-open");
+        // close via the top-left "收起歌词" button to exercise the real UI path
+        var hostGrid = Field<Grid>(window, "_immersiveHost");
+        var closeBtn = FindButtonByText(hostGrid, "收起歌词");
+        Log("close button found=" + (closeBtn != null));
+        if (closeBtn != null) closeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(30);
+        Log($"after close click: open={Field<bool>(window, "_isLyricsOpen")} hostVisible={hostGrid.IsVisible} children={hostGrid.Children.Count} hitTest={hostGrid.IsHitTestVisible}");
+        await Task.Delay(320);
+        Log($"after close anim: hostVisible={hostGrid.IsVisible} children={hostGrid.Children.Count} hitTest={hostGrid.IsHitTestVisible} open={Field<bool>(window, "_isLyricsOpen")}");
+        Capture(window, outDir, "verify-home-after-close");
     }
 
     static async Task RunResize(MainWindow window, string outDir)

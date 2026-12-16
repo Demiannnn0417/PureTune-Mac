@@ -3,6 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Media.Transformation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
@@ -199,7 +202,7 @@ public sealed partial class MainWindow : Window
         AppTheme.Apply(_settings.ThemePreset);
         _currentActualQuality = GetPreferredQuality(_activeSource);
 
-        Title = "PureTune for Mac";
+        Title = "PureTune Mac";
         Width = 1260;
         Height = 800;
         MinWidth = 1040;
@@ -386,6 +389,11 @@ public sealed partial class MainWindow : Window
         Resources["SliderThumbBackgroundPointerOver"] = AppTheme.Brush(t.Accent);
         Resources["SliderThumbBackgroundPressed"] = AppTheme.Brush(t.AccentHover);
         Resources["SliderTrackThemeHeight"] = 4.0;
+        Resources["SliderThumbCornerRadius"] = new CornerRadius(6);
+        Resources["SliderHorizontalThumbWidth"] = 12.0;
+        Resources["SliderHorizontalThumbHeight"] = 12.0;
+        Resources["SliderVerticalThumbWidth"] = 12.0;
+        Resources["SliderVerticalThumbHeight"] = 12.0;
     }
 
     private void RebuildUi(bool keepView = true)
@@ -510,7 +518,7 @@ public sealed partial class MainWindow : Window
         brandRow.Children.Add(logo);
         if (!collapsed)
         {
-            var brandText = Ui.Text("PureTune for Mac", 17, FontWeight.Bold, Ui.B(t.TextPrimary));
+            var brandText = Ui.Text("PureTune Mac", 17, FontWeight.Bold, Ui.B(t.TextPrimary));
             brandText.Margin = new Thickness(8, 0, 0, 0);
             brandText.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(brandText, 1);
@@ -935,15 +943,30 @@ public sealed partial class MainWindow : Window
     private Border BuildPlayerBar()
     {
         var t = AppTheme.Current;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("244,*,Auto"), ColumnSpacing = 10 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("244,*,244"), ColumnSpacing = 10 };
 
-        // Left: cover + title + artist + like
-        var left = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+        // Left: cover + title + artist + like — the whole column is vertically centred like the other two.
+        var left = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10, VerticalAlignment = VerticalAlignment.Center };
         var coverUrl = _currentTrack?.CoverUrl ?? string.Empty;
         var cover = Ui.Cover(coverUrl, 58, 13);
+        cover.VerticalAlignment = VerticalAlignment.Center;
         // Replace with a live AsyncImage reference so cover updates don't need rebuilds
         _miniCover = FindAsyncImage(cover);
-        left.Children.Add(cover);
+        // Clicking the album cover enters the immersive lyrics page (same action as the lyrics button).
+        var coverHover = new Border
+        {
+            Background = AppTheme.Brush(AppTheme.C("#66000000")), CornerRadius = new CornerRadius(13), Opacity = 0,
+            IsHitTestVisible = false, Child = Ui.Icon(Icons.Lyrics, 21, Brushes.White)
+        };
+        coverHover.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) } };
+        var coverContent = new Grid { Width = 58, Height = 58 };
+        coverContent.Children.Add(cover);
+        coverContent.Children.Add(coverHover);
+        var coverBtn = Ui.Btn(coverContent, OpenLyricsView, "icon", width: 58, height: 58, padding: new Thickness(0), radius: 13, tip: "点击专辑封面进入歌词页");
+        coverBtn.VerticalAlignment = VerticalAlignment.Center;
+        coverBtn.PointerEntered += (_, _) => coverHover.Opacity = 1;
+        coverBtn.PointerExited += (_, _) => coverHover.Opacity = 0;
+        left.Children.Add(coverBtn);
 
         _miniTitle = Ui.Text(_currentTrack?.Name ?? "还没有播放歌曲", 14, FontWeight.SemiBold, Ui.B(t.TextPrimary));
         _miniTitle.MaxWidth = 128;
@@ -958,12 +981,13 @@ public sealed partial class MainWindow : Window
         bool liked = _currentTrack != null && IsTrackLiked(_currentTrack);
         _miniLikeBtn = Ui.IconButton(liked ? Icons.Heart : Icons.HeartOutline, "喜欢", () => _ = ToggleLikeCurrentAsync(), 32, 19,
             liked ? t.Accent : t.TextSecondary, t.Hover, 9);
+        _miniLikeBtn.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_miniLikeBtn, 2);
         left.Children.Add(_miniLikeBtn);
         grid.Children.Add(left);
 
-        // Center: controls + progress
-        var center = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3, Margin = new Thickness(2, 0) };
+        // Center: controls + progress — explicitly centred vertically so both rows sit on the pill's mid-line.
+        var center = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 5, Margin = new Thickness(2, 0), VerticalAlignment = VerticalAlignment.Center };
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _modeBtn = Ui.IconButton(PlayModeIcon(_player.Mode), PlayModeTip(_player.Mode), CyclePlayMode, 32, 18, t.TextSecondary, t.Hover, 9);
         var prev = Ui.IconButton(Icons.Prev, "上一首", () => _ = PreviousTrackAsync(), 34, 21, t.TextPrimary, t.Hover, 10);
@@ -972,6 +996,11 @@ public sealed partial class MainWindow : Window
         var next = Ui.IconButton(Icons.Next, "下一首", () => _ = NextTrackAsync(), 34, 21, t.TextPrimary, t.Hover, 10);
         _lyricsBtn = Ui.IconButton(Icons.Lyrics, "歌词页", ToggleLyricsView, 32, 19,
             _isLyricsOpen ? t.Accent : t.TextSecondary, _isLyricsOpen ? t.AccentSoft : t.Hover, 9);
+        _modeBtn.VerticalAlignment = VerticalAlignment.Center;
+        prev.VerticalAlignment = VerticalAlignment.Center;
+        _playPauseBtn.VerticalAlignment = VerticalAlignment.Center;
+        next.VerticalAlignment = VerticalAlignment.Center;
+        _lyricsBtn.VerticalAlignment = VerticalAlignment.Center;
         controls.Children.Add(_modeBtn);
         controls.Children.Add(prev);
         controls.Children.Add(_playPauseBtn);
@@ -979,7 +1008,7 @@ public sealed partial class MainWindow : Window
         controls.Children.Add(_lyricsBtn);
         center.Children.Add(controls);
 
-        var progressRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 9, Margin = new Thickness(0, 0, 0, 0) };
+        var progressRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 9, Margin = new Thickness(0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         _timeCurrentText = Ui.Text("00:00", 11, fg: Ui.B(t.TextMuted));
         _timeCurrentText.Width = 36;
         _timeCurrentText.TextAlignment = TextAlignment.Right;
@@ -987,9 +1016,10 @@ public sealed partial class MainWindow : Window
         _progressSlider = new Slider
         {
             Minimum = 0, Maximum = 1, Value = 0,
-            Height = 18, MinHeight = 0, VerticalAlignment = VerticalAlignment.Center,
+            Height = 16, MinHeight = 0, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0)
         };
+        _progressSlider.Classes.Add("compact");
         _progressSlider.PointerPressed += (_, _) => { _draggingProgress = true; };
         _progressSlider.PointerReleased += (_, _) =>
         {
@@ -1018,19 +1048,24 @@ public sealed partial class MainWindow : Window
 
         // Right: quality, volume, queue
         var right = Ui.Row(5);
+        right.HorizontalAlignment = HorizontalAlignment.Right;
+        right.VerticalAlignment = VerticalAlignment.Center;
         _qualityText = Ui.Text(CurrentQualityLabel(), 11, FontWeight.SemiBold, Ui.B(t.Accent));
         var qualityBtn = Ui.Btn(_qualityText, ShowQualityMenu, "chip", bg: Ui.B(t.AccentSoft), radius: 9,
             padding: new Thickness(8, 5), tip: "切换播放音质");
+        qualityBtn.VerticalAlignment = VerticalAlignment.Center;
         right.Children.Add(qualityBtn);
 
         _muteBtn = Ui.IconButton(_player.IsMuted ? Icons.Mute : Icons.Volume, _player.IsMuted ? "取消静音" : "静音",
             ToggleMute, 30, 18, t.TextSecondary, t.Hover, 8);
+        _muteBtn.VerticalAlignment = VerticalAlignment.Center;
         right.Children.Add(_muteBtn);
         _volumeSlider = new Slider
         {
             Minimum = 0, Maximum = 1, Value = _player.IsMuted ? 0 : _player.Volume, Width = 62,
-            Height = 20, MinHeight = 0, VerticalAlignment = VerticalAlignment.Center
+            Height = 16, MinHeight = 0, VerticalAlignment = VerticalAlignment.Center
         };
+        _volumeSlider.Classes.Add("compact");
         _syncingVolume = true;
         _volumeSlider.ValueChanged += (_, e) =>
         {
@@ -1047,6 +1082,7 @@ public sealed partial class MainWindow : Window
         right.Children.Add(_volumeSlider);
         _queueBtn = Ui.IconButton(Icons.Queue, "播放队列", ToggleQueue, 30, 19,
             _isQueueOpen ? t.Accent : t.TextSecondary, _isQueueOpen ? t.AccentSoft : t.Hover, 9);
+        _queueBtn.VerticalAlignment = VerticalAlignment.Center;
         right.Children.Add(_queueBtn);
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);

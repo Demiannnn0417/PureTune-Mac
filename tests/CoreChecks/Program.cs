@@ -141,8 +141,8 @@ internal static class Program
         Check(MacUpdateService.SelectAsset(assets, "arm64")?.Name.EndsWith("arm64.dmg") == true, "update asset selection prefers matching dmg");
         Check(MacUpdateService.SelectAsset(assets, "x64")?.Name.EndsWith("x64.dmg") == true, "update asset selection picks x64 asset");
         Check(MacUpdateService.SelectAsset(new[] { assets[0] }, "x64") == null, "update asset selection rejects wrong-architecture assets");
-        var newNameAsset = new[] { new MacUpdateAsset("PureTune-for-Mac-v1.4.0-arm64.dmg", "https://example.test/new.dmg", 100, null) };
-        Check(MacUpdateService.SelectAsset(newNameAsset, "arm64")?.Name == "PureTune-for-Mac-v1.4.0-arm64.dmg", "update asset selection accepts PureTune-for-Mac naming");
+        var newNameAsset = new[] { new MacUpdateAsset("PureTune-Mac-v1.4.0-arm64.dmg", "https://example.test/new.dmg", 100, null) };
+        Check(MacUpdateService.SelectAsset(newNameAsset, "arm64")?.Name == "PureTune-Mac-v1.4.0-arm64.dmg", "update asset selection accepts PureTune-Mac naming");
 
         byte[] payload = Encoding.UTF8.GetBytes("puretune-update-payload-" + new string('x', 4096));
         string sha = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();

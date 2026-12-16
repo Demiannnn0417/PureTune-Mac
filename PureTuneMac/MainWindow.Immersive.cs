@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -31,6 +32,9 @@ public sealed partial class MainWindow
     private TextBlock? _focusTitleText;
     private TextBlock? _focusArtistText;
     private SpectrumVisualizer? _spectrum;
+    private Control? _immersiveLayer;
+    private int _immersiveAnimGen;
+    private bool _animateImmersiveOpen;
     private readonly float[] _fftBuffer = new float[128];
     private readonly List<List<Run>?> _lyricWordRuns = new();
     private readonly List<List<byte>?> _lyricWordSteps = new();
@@ -61,8 +65,10 @@ public sealed partial class MainWindow
 
     private void OpenLyricsView()
     {
+        if (_isLyricsOpen) return;
         _isLyricsOpen = true;
         _isCoverFocus = false;
+        _animateImmersiveOpen = true;
         if (_isQueueOpen) ToggleQueue();
         RenderImmersive();
         UpdatePlayerBarVisuals();
@@ -71,10 +77,20 @@ public sealed partial class MainWindow
 
     private void CloseLyricsView()
     {
+        if (!_isLyricsOpen)
+        {
+            _immersiveHost.Children.Clear();
+            _immersiveHost.IsVisible = false;
+            _immersiveLayer = null;
+            return;
+        }
         _isLyricsOpen = false;
         _isCoverFocus = false;
-        _immersiveHost.Children.Clear();
-        _immersiveHost.IsVisible = false;
+        _animateImmersiveOpen = false;
+        int closeGen = ++_immersiveAnimGen;
+        var layer = _immersiveLayer;
+        _immersiveLayer = null;
+        _immersiveHost.IsHitTestVisible = false;
         _lyricsStack = null;
         _lyricsScroll = null;
         _lyricRows.Clear();
@@ -87,14 +103,75 @@ public sealed partial class MainWindow
         RefreshTopBarButtons();
         UpdateGlassTimers();
         _glassDirty = true;
+        if (layer != null) _ = AnimateImmersiveCloseAsync(layer, closeGen);
+        else
+        {
+            _immersiveHost.Children.Clear();
+            _immersiveHost.IsVisible = false;
+            _immersiveHost.IsHitTestVisible = true;
+        }
         if (_playerGlass != null)
             DispatcherTimer.RunOnce(() => CaptureGlassBackdrop(), TimeSpan.FromMilliseconds(180));
+    }
+
+    private async Task AnimateImmersiveOpenAsync(Control layer, int generation)
+    {
+        var scale = new ScaleTransform(1, 1);
+        var translate = new TranslateTransform(0, 0);
+        layer.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        layer.RenderTransform = new TransformGroup { Children = { scale, translate } };
+        layer.Opacity = 0;
+        scale.ScaleX = scale.ScaleY = 0.965;
+        translate.Y = 18;
+        var watch = Stopwatch.StartNew();
+        const double durationMs = 340;
+        while (true)
+        {
+            if (generation != _immersiveAnimGen) return;
+            double t = Math.Clamp(watch.Elapsed.TotalMilliseconds / durationMs, 0, 1);
+            double eased = 1 - Math.Pow(1 - t, 3); // cubic ease-out
+            layer.Opacity = eased;
+            scale.ScaleX = scale.ScaleY = 0.965 + 0.035 * eased;
+            translate.Y = 18 * (1 - eased);
+            if (t >= 1) break;
+            await Task.Delay(15);
+        }
+        if (generation != _immersiveAnimGen) return;
+        layer.Opacity = 1;
+        layer.RenderTransform = null;
+    }
+
+    private async Task AnimateImmersiveCloseAsync(Control layer, int generation)
+    {
+        var watch = Stopwatch.StartNew();
+        // The layer may be replaced mid-flight by RenderImmersive; only animate the one we captured.
+        var scale = new ScaleTransform(1, 1);
+        var translate = new TranslateTransform(0, 0);
+        layer.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        layer.RenderTransform = new TransformGroup { Children = { scale, translate } };
+        const double durationMs = 220;
+        while (true)
+        {
+            if (generation != _immersiveAnimGen) return;
+            double t = Math.Clamp(watch.Elapsed.TotalMilliseconds / durationMs, 0, 1);
+            double eased = t * t * t; // cubic ease-in
+            layer.Opacity = 1 - eased;
+            scale.ScaleX = scale.ScaleY = 1 - 0.028 * eased;
+            translate.Y = 12 * eased;
+            if (t >= 1) break;
+            await Task.Delay(15);
+        }
+        if (generation != _immersiveAnimGen || _isLyricsOpen) return;
+        _immersiveHost.Children.Clear();
+        _immersiveHost.IsVisible = false;
+        _immersiveHost.IsHitTestVisible = true;
     }
 
     private void ToggleCoverFocus()
     {
         if (!_isLyricsOpen) return;
         _isCoverFocus = !_isCoverFocus;
+        _animateImmersiveOpen = true;
         RenderImmersive();
     }
 
@@ -148,6 +225,9 @@ public sealed partial class MainWindow
         slider.Resources["SliderThumbBackgroundPressed"] = Brushes.White;
         slider.Resources["SliderThumbWidth"] = 12.0;
         slider.Resources["SliderThumbHeight"] = 12.0;
+        slider.Resources["SliderHorizontalThumbWidth"] = 12.0;
+        slider.Resources["SliderHorizontalThumbHeight"] = 12.0;
+        slider.Resources["SliderThumbCornerRadius"] = new CornerRadius(6);
     }
 
     private Button GlassPill(string label, string? icon, bool active, Action click, string? tip = null, Color? accent = null)
@@ -178,8 +258,11 @@ public sealed partial class MainWindow
 
     private void RenderImmersive()
     {
+        int layerGen = ++_immersiveAnimGen;
         _immersiveHost.Children.Clear();
         _immersiveHost.IsVisible = _isLyricsOpen;
+        _immersiveHost.IsHitTestVisible = true;
+        _immersiveLayer = null;
         _lyricsStack = null;
         _lyricsScroll = null;
         _lyricRows.Clear();
@@ -271,7 +354,7 @@ public sealed partial class MainWindow
         var bottomBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Height = 30 };
         var hintLeft = Ui.Text("空格 播放/暂停  ·  ←/→ 切歌  ·  L 歌词  ·  F11 全屏", 11, fg: AppTheme.Brush(AppTheme.C("#80FFFFFF")));
         bottomBar.Children.Add(hintLeft);
-        var bottomRight = Ui.Row(8, Ui.Text("PureTune for Mac · 沉浸歌词", 11, fg: AppTheme.Brush(AppTheme.C("#66FFFFFF"))));
+        var bottomRight = Ui.Row(8, Ui.Text("PureTune Mac · 沉浸歌词", 11, fg: AppTheme.Brush(AppTheme.C("#66FFFFFF"))));
         bottomRight.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetColumn(bottomRight, 2);
         bottomBar.Children.Add(bottomRight);
@@ -296,6 +379,10 @@ public sealed partial class MainWindow
         layer.Children.Add(backdrop);
         layer.Children.Add(root);
         _immersiveHost.Children.Add(layer);
+        _immersiveLayer = layer;
+        bool animateIn = _animateImmersiveOpen;
+        _animateImmersiveOpen = false;
+        if (animateIn) _ = AnimateImmersiveOpenAsync(layer, layerGen);
 
         if (!_isCoverFocus && _currentTrack != null)
         {
@@ -651,7 +738,8 @@ public sealed partial class MainWindow
         double pos = Math.Clamp(_player.Position.TotalSeconds, 0, dur);
         _immCurText = Ui.Text(Ui.FormatDuration(TimeSpan.FromSeconds(pos)), 11.5, fg: AppTheme.Brush(AppTheme.C("#BFFFFFFF")));
         _immTotalText = Ui.Text(Ui.FormatDuration(TimeSpan.FromSeconds(dur)), 11.5, fg: AppTheme.Brush(AppTheme.C("#BFFFFFFF")));
-        _immProgress = new Slider { Minimum = 0, Maximum = dur, Value = pos, Width = 430, Height = 22, VerticalAlignment = VerticalAlignment.Center };
+        _immProgress = new Slider { Minimum = 0, Maximum = dur, Value = pos, Width = 430, Height = 18, VerticalAlignment = VerticalAlignment.Center };
+        _immProgress.Classes.Add("compact");
         StyleDarkSlider(_immProgress, Colors.White);
         _immProgress.PointerPressed += (_, _) => _draggingProgress = true;
         _immProgress.PointerReleased += (_, _) =>
@@ -691,7 +779,8 @@ public sealed partial class MainWindow
 
         // Volume
         _immMuteBtn = GlassIcon(_player.IsMuted ? Icons.Mute : Icons.Volume, _player.IsMuted ? "取消静音" : "静音", ToggleMute, size: 32, iconSize: 17);
-        _immVolume = new Slider { Minimum = 0, Maximum = 1, Value = _player.IsMuted ? 0 : _player.Volume, Width = 140, Height = 20, VerticalAlignment = VerticalAlignment.Center };
+        _immVolume = new Slider { Minimum = 0, Maximum = 1, Value = _player.IsMuted ? 0 : _player.Volume, Width = 140, Height = 18, VerticalAlignment = VerticalAlignment.Center };
+        _immVolume.Classes.Add("compact");
         StyleDarkSlider(_immVolume, Colors.White);
         _immVolume.ValueChanged += (_, e) =>
         {

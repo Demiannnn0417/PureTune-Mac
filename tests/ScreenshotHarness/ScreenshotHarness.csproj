@@ -8,6 +8,6 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless" Version="11.3.23" />
     <PackageReference Include="Avalonia.Skia" Version="11.3.23" />
-    <ProjectReference Include="../../PureTuneForMac/PureTuneForMac.csproj" />
+    <ProjectReference Include="../../PureTuneMac/PureTuneMac.csproj" />
   </ItemGroup>
 </Project>

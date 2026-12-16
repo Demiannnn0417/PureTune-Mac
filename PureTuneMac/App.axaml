@@ -2,8 +2,66 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PureTune.Mac.App"
              RequestedThemeVariant="Light">
+  <Application.Resources>
+    <ControlTheme x:Key="CompactSliderRepeatButton" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Border Background="{TemplateBinding Background}"
+                    CornerRadius="2" Height="4"
+                    VerticalAlignment="Center" HorizontalAlignment="Stretch" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="CompactSliderThumb" TargetType="Thumb">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="10" />
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <Style Selector="Slider.compact">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Track Name="PART_Track"
+                   VerticalAlignment="Center"
+                   Minimum="{TemplateBinding Minimum}"
+                   Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value, Mode=TwoWay}"
+                   IsDirectionReversed="{TemplateBinding IsDirectionReversed}"
+                   Orientation="Horizontal">
+              <Track.DecreaseButton>
+                <RepeatButton Name="PART_DecreaseButton"
+                              Theme="{StaticResource CompactSliderRepeatButton}"
+                              Background="{DynamicResource SliderTrackValueFill}" />
+              </Track.DecreaseButton>
+              <Track.IncreaseButton>
+                <RepeatButton Name="PART_IncreaseButton"
+                              Theme="{StaticResource CompactSliderRepeatButton}"
+                              Background="{DynamicResource SliderTrackFill}" />
+              </Track.IncreaseButton>
+              <Thumb Name="SliderThumb" Width="12" Height="12" Margin="0" Padding="0"
+                     Theme="{StaticResource CompactSliderThumb}"
+                     Background="{DynamicResource SliderThumbBackground}" />
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Slider.compact:pointerover /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource SliderThumbBackgroundPointerOver}" />
+    </Style>
+    <Style Selector="Slider.compact:pressed /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource SliderThumbBackgroundPressed}" />
+    </Style>
     <Style Selector="Window">
       <Setter Property="FontFamily" Value="SF Pro Text, PingFang SC, Helvetica Neue, Inter" />
     </Style>

@@ -24,7 +24,7 @@ public readonly record struct MacDownloadProgress(long BytesReceived, long Total
 public sealed class MacUpdateService : IDisposable
 {
     public const string RepoOwner = "Demiannnn0417";
-    public const string RepoName = "PureTune-for-Mac";
+    public const string RepoName = "PureTune-Mac";
 
     private readonly HttpClient _http;
 
@@ -43,7 +43,7 @@ public sealed class MacUpdateService : IDisposable
         // Per-request timeouts are applied below; the client-wide timeout is disabled so a large DMG
         // download is not aborted after 20 seconds on slower connections.
         _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "PureTune-for-Mac-Updater");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "PureTune-Mac-Updater");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/vnd.github+json");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
     }

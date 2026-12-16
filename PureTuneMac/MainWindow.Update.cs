@@ -258,7 +258,7 @@ public sealed partial class MainWindow
         string? appPath = FindCurrentAppBundle();
         if (appPath == null)
         {
-            _updateStatus = "更新包已下载，但当前是从源码运行（非 PureTune for Mac.app），无法自动替换。已为你打开更新包所在目录，可手动安装。";
+            _updateStatus = "更新包已下载，但当前是从源码运行（非 PureTune Mac.app），无法自动替换。已为你打开更新包所在目录，可手动安装。";
             ShowToast("已下载更新包，可手动安装", 3);
             OpenExternal(Path.GetDirectoryName(packagePath)!);
             if (_isSettingsOpen && _settingsTab == "about") RenderSettingsDialog();
@@ -277,7 +277,7 @@ public sealed partial class MainWindow
         catch { writable = false; }
         if (appPath.Contains("/AppTranslocation/", StringComparison.OrdinalIgnoreCase) || !writable || File.Exists(appPath))
         {
-            _updateStatus = "当前应用位置不可自动替换（可能正在从 DMG 或下载目录隔离运行）。请将 PureTune for Mac.app 拖入「应用程序」后再使用一键更新，已为你打开更新包。";
+            _updateStatus = "当前应用位置不可自动替换（可能正在从 DMG 或下载目录隔离运行）。请将 PureTune Mac.app 拖入「应用程序」后再使用一键更新，已为你打开更新包。";
             ShowToast("无法自动替换应用，已打开下载的更新包", 3.2);
             OpenExternal(packagePath);
             if (_isSettingsOpen && _settingsTab == "about") RenderSettingsDialog();
@@ -308,7 +308,7 @@ public sealed partial class MainWindow
             psi.ArgumentList.Add(packagePath);
             psi.ArgumentList.Add(logPath);
             Process.Start(psi);
-            _updateStatus = $"即将退出并自动安装 v{info.Version}，安装完成后会自动重新打开 PureTune for Mac…";
+            _updateStatus = $"即将退出并自动安装 v{info.Version}，安装完成后会自动重新打开 PureTune Mac…";
             _updateProgressDetail = "安装助手已启动，等待应用退出后替换应用…";
             if (_isSettingsOpen && _settingsTab == "about") RenderSettingsDialog();
             DiagnosticLogger.Info("Update", $"Update helper started | pkg={packagePath} app={appPath}");
@@ -325,11 +325,11 @@ public sealed partial class MainWindow
 
     private const string UpdateHelperScript = """
 #!/bin/bash
-# PureTune for Mac update helper.
+# PureTune Mac update helper.
 # Usage: apply-update.sh <pid> <app-bundle> <dmg-or-zip> <log-file>
 PID="$1"; APP="$2"; PKG="$3"; LOG="$4"
 exec >>"$LOG" 2>&1
-echo "=== PureTune for Mac update helper $(date) ==="
+echo "=== PureTune Mac update helper $(date) ==="
 echo "pid=$PID app=$APP pkg=$PKG"
 # Wait for the running app to exit (up to 25 seconds).
 for i in $(seq 1 80); do
@@ -361,7 +361,7 @@ case "$PKG" in
   *)
     echo "Unsupported package type"; exit 1 ;;
 esac
-if [ -z "$SRC" ] || [ ! -d "$SRC" ]; then echo "PureTune for Mac.app not found inside update package"; exit 1; fi
+if [ -z "$SRC" ] || [ ! -d "$SRC" ]; then echo "PureTune Mac.app not found inside update package"; exit 1; fi
 if ! codesign --verify --deep --strict "$SRC" >/dev/null 2>&1; then
   echo "WARNING: codesign verification failed for new app; continuing with ad-hoc build"
 fi

@@ -3,8 +3,8 @@
 # Control Center / media key commands and Carbon global hotkeys.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/PureTuneForMac/MacNative/PureTuneNative.swift"
-OUT="$ROOT/PureTuneForMac/Native/libPureTuneNative.dylib"
+SRC="$ROOT/PureTuneMac/MacNative/PureTuneNative.swift"
+OUT="$ROOT/PureTuneMac/Native/libPureTuneNative.dylib"
 TMP="$(mktemp -d)"
 SDK="$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)"
 ARCH="${PURETUNE_NATIVE_ARCH:-$(uname -m)}"

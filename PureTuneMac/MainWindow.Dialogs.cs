@@ -611,7 +611,7 @@ public sealed partial class MainWindow
                     {
                         Margin = new Thickness(6, 16, 6, 0),
                         Child = Ui.Col(2,
-                            Ui.Text("PureTune for Mac", 14, FontWeight.Bold, Ui.B(t.TextPrimary)),
+                            Ui.Text("PureTune Mac", 14, FontWeight.Bold, Ui.B(t.TextPrimary)),
                             Ui.Muted("macOS 适配版 v" + AppSettings.CurrentAppVersion, 11))
                     }
                 }
@@ -904,7 +904,7 @@ public sealed partial class MainWindow
         stack.Children.Add(_exclusiveStatusText);
 
         stack.Children.Add(SettingsSection("启动与后台"));
-        stack.Children.Add(Ui.SettingRow("登录时自动启动 PureTune for Mac", "在 macOS 用户级 LaunchAgents 中注册 PureTune for Mac，下次登录自动运行。", Ui.ToggleSwitch(AppSettingsService.IsLaunchAtStartupEnabled(), v =>
+        stack.Children.Add(Ui.SettingRow("登录时自动启动 PureTune Mac", "在 macOS 用户级 LaunchAgents 中注册 PureTune Mac，下次登录自动运行。", Ui.ToggleSwitch(AppSettingsService.IsLaunchAtStartupEnabled(), v =>
         {
             bool ok = AppSettingsService.SetLaunchAtStartup(v, AppSettingsService.IsLaunchAtStartupSilent());
             ShowToast(ok ? (v ? "已开启登录时自动启动" : "已关闭登录时自动启动") : "无法更新登录项（请将应用放入「应用程序」文件夹后重试）");
@@ -1055,9 +1055,9 @@ public sealed partial class MainWindow
     {
         var t = AppTheme.Current;
         var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
-        stack.Children.Add(Ui.Muted("全局快捷键在其他应用处于前台时也能控制 PureTune for Mac。点击快捷键胶囊后直接按下新的组合键（需包含 ⌘ / ⌃ / ⌥ 之一）。", 12.5, wrap: true, maxLines: 3));
+        stack.Children.Add(Ui.Muted("全局快捷键在其他应用处于前台时也能控制 PureTune Mac。点击快捷键胶囊后直接按下新的组合键（需包含 ⌘ / ⌃ / ⌥ 之一）。", 12.5, wrap: true, maxLines: 3));
         stack.Children.Add(SettingsSection("全局快捷键"));
-        stack.Children.Add(Ui.SettingRow("启用全局快捷键", "关闭后仅在 PureTune for Mac 窗口聚焦时响应快捷键。", Ui.ToggleSwitch(_settings.EnableGlobalHotkeys, v =>
+        stack.Children.Add(Ui.SettingRow("启用全局快捷键", "关闭后仅在 PureTune Mac 窗口聚焦时响应快捷键。", Ui.ToggleSwitch(_settings.EnableGlobalHotkeys, v =>
         {
             _settings.EnableGlobalHotkeys = v; SaveSettings(); RefreshGlobalHotkeys();
             RenderSettingsDialog();
@@ -1162,7 +1162,7 @@ public sealed partial class MainWindow
             Child = Ui.Icon(Icons.Note, 34, Brushes.White)
         };
         stack.Children.Add(logo);
-        stack.Children.Add(Ui.Text("PureTune for Mac", 22, FontWeight.Bold));
+        stack.Children.Add(Ui.Text("PureTune Mac", 22, FontWeight.Bold));
         stack.Children.Add(Ui.Muted($"版本 {AppSettings.CurrentAppVersion} · 基于上游 PureTune 移植的 macOS 原生体验版本", 12.5));
         stack.Children.Add(BuildUpdateCard());
         stack.Children.Add(Ui.Card(Ui.Col(7,
@@ -1170,7 +1170,7 @@ public sealed partial class MainWindow
             Ui.Muted("• WPF 界面 → Avalonia 跨平台界面（原生 macOS 窗口、菜单栏与 Dock 集成）\n• Windows 任务栏与系统托盘 → macOS 菜单栏 TrayIcon、Dock 右键菜单与「正在播放」控制中心\n• WASAPI 独占 → CoreAudio Hog Mode 独占输出 + BASS 无缝引擎\n• Win32 全局热键 → Carbon 全局快捷键（⌘⇧Space / 方向键）\n• 注册表开机自启 → ~/Library/LaunchAgents LaunchAgent\n• %AppData%\\CloudLitePlayer → ~/Library/Application Support/PureTune\n• 液态玻璃折射着色器 → Skia 取景折射毛玻璃（关 / 标准 / 强）\n• 实时频谱与逐词高亮 → BASS FFT 频谱海浪 + YRC/LRC 逐词卡拉 OK 着色\n• 应用内更新 → GitHub Releases 自动检查、下载校验与自动替换重启", 12.5, wrap: true, maxLines: 12, lineHeight: 20)),
             padding: new Thickness(16), radius: 16, bg: Ui.B(t.Surface)));
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal };
-        var b1 = Ui.LabeledButton("项目主页", Icons.Open, () => OpenExternal("https://github.com/Demiannnn0417/PureTune-for-Mac"), height: 36);
+        var b1 = Ui.LabeledButton("项目主页", Icons.Open, () => OpenExternal("https://github.com/Demiannnn0417/PureTune-Mac"), height: 36);
         var b1b = Ui.LabeledButton("上游项目", Icons.Open, () => OpenExternal("https://github.com/i-han9/PureTune"), height: 36);
         var b2 = Ui.LabeledButton("打开数据目录", Icons.Folder, () => OpenExternal(AppPaths.DataDirectory), height: 36);
         var b3 = Ui.LabeledButton("打开日志目录", Icons.Folder, () => OpenExternal(AppPaths.LogsDirectory), height: 36);

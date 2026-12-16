@@ -5,7 +5,7 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PureTune.Core", "PureTune.Core\PureTune.Core.csproj", "{81F08EFA-5971-461F-859F-615CD91BC93C}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PureTuneForMac", "PureTuneForMac\PureTuneForMac.csproj", "{0FAAFB1A-B1D1-4203-A0ED-F72C54401C3C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PureTuneMac", "PureTuneMac\PureTuneMac.csproj", "{0FAAFB1A-B1D1-4203-A0ED-F72C54401C3C}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject

@@ -56,7 +56,7 @@ func renderIcon(pixelSize: Int) -> Data {
 }
 
 let args = CommandLine.arguments
-let outDir = args.count > 1 ? args[1] : "PureTuneForMac/Assets"
+let outDir = args.count > 1 ? args[1] : "PureTuneMac/Assets"
 let fm = FileManager.default
 try fm.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 try renderIcon(pixelSize: 1024).write(to: URL(fileURLWithPath: "\(outDir)/app-icon.png"))

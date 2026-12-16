@@ -1,6 +1,6 @@
-# PureTune for Mac
+# PureTune Mac
 
-> 当前版本：**v1.3.2（PureTune for Mac）** · 轻量级 macOS 原生体验桌面音乐播放器 · 基于 **.NET 10 + Avalonia** 与 **BASS 0ms 无缝连播引擎**
+> 当前版本：**v1.3.3（PureTune Mac）** · 轻量级 macOS 原生体验桌面音乐播放器 · 基于 **.NET 10 + Avalonia** 与 **BASS 0ms 无缝连播引擎**
 > 上游作者：**i-han9** · 上游项目：[i-han9/PureTune](https://github.com/i-han9/PureTune)
 
 PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。本仓库在保留上游核心能力（网易云音乐 / QQ 音乐双平台账号与曲库协议、BASS 无缝播放引擎、本地开放格式音乐与歌词）的基础上，将界面和系统集成层重写为 **macOS 原生体验版本**：
@@ -9,16 +9,29 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 - **系统集成**：菜单栏 `TrayIcon`、Dock 右键菜单、正在播放（控制中心 / 媒体键）、Carbon 全局快捷键、CoreAudio Hog Mode 独占输出、LaunchAgent 登录自启、桌面悬浮歌词窗口；
 - **核心复用**：网易云 / QQ 音乐协议、加密与地址校验、BASS 无缝混音引擎、歌词解析、本地音乐标签读取等核心代码从上游移植到跨平台 `PureTune.Core`。
 
-> 原 Windows WPF 工程仍完整保留在 [`CloudLitePlayer/`](CloudLitePlayer/) 目录中，原始 Windows 版说明保留在 [`docs/README-Windows.md`](docs/README-Windows.md)，便于对照或继续维护 Windows 版本。macOS 版本的默认工程为 `PureTuneForMac` + `PureTune.Core`。
+> 原 Windows WPF 工程仍完整保留在 [`CloudLitePlayer/`](CloudLitePlayer/) 目录中，原始 Windows 版说明保留在 [`docs/README-Windows.md`](docs/README-Windows.md)，便于对照或继续维护 Windows 版本。macOS 版本的默认工程为 `PureTuneMac` + `PureTune.Core`。
 
 ---
 
-## v1.3.2 更新（PureTune for Mac 品牌升级）
+## v1.3.3 更新（PureTune Mac：交互、对齐与品牌定名）
 
-- 应用正式更名为 **PureTune for Mac**：窗口标题、侧边栏品牌、设置/关于、菜单栏、正在播放空闲信息、桌面歌词标题同步更新。
-- 应用包更名为 `PureTune for Mac.app`，DMG 更名为 `PureTune-for-Mac-v1.3.2-arm64.dmg`，仓库更名为 [`Demiannnn0417/PureTune-for-Mac`](https://github.com/Demiannnn0417/PureTune-for-Mac)。
+- **项目统一命名为 PureTune Mac**：相比 `PureTune for Mac`，`PureTune Mac` 更短、更适合作为 Dock 名称、应用包名、仓库名与镜像文件名，同时保留 PureTune 品牌与 Mac 平台标识。
+  - 应用包：`PureTune Mac.app`（`/Applications/PureTune Mac.app`），安装镜像：`PureTune-Mac-v1.3.3-arm64.dmg`。
+  - 源码工程：`PureTuneMac/PureTuneMac.csproj`；GitHub 仓库：[`Demiannnn0417/PureTune-Mac`](https://github.com/Demiannnn0417/PureTune-Mac)（旧链接由 GitHub 自动重定向）。
+  - 保留 Bundle ID `com.puretune.mac` 与数据目录 `~/Library/Application Support/PureTune/`，设置、登录状态、缓存与队列无缝继承。
+- **播放栏对齐修复**：重做播放栏滑块模板，进度条与音量条不再被底部裁切，滑块与时长文本垂直居中对齐；左侧封面/歌曲信息、中间控制与进度、右侧音质/音量/队列整体居中对称，中间区域严格位于悬浮播放栏水平中心。
+- **点击专辑封面进入歌词页**：底部播放栏的专辑封面改为可点击入口（悬停显示歌词图标与提示），点击即可进入沉浸歌词页；原歌词按钮与快捷键仍保留作为辅助入口。
+- **歌词页切换动画**：进入歌词页采用 340ms 淡入 + 轻微上移 + 缩放回弹（cubic ease-out）；收起采用 220ms 淡出 + 下移 + 微缩（cubic ease-in），快速重复切换不会残留旧图层。
+- 保留并包含 v1.3.2 / v1.3.1 的全部修复。
+
+---
+
+## v1.3.2 更新（品牌升级，后续统一为 PureTune Mac）
+
+- 应用更名为 **PureTune for Mac**（v1.3.3 起统一为 **PureTune Mac**）：窗口标题、侧边栏品牌、设置/关于、菜单栏、正在播放空闲信息、桌面歌词标题同步更新。
+- 应用包更名为 `PureTune for Mac.app`，DMG 更名为 `PureTune-for-Mac-v1.3.2-arm64.dmg`，仓库更名为 `Demiannnn0417/PureTune-for-Mac`（后统一为 `PureTune-Mac`）。
 - 源码工程目录由 `PureTune.Mac/` 重命名为 `PureTuneForMac/`，项目文件为 `PureTuneForMac.csproj`；解决方案、脚本、测试引用与文档同步更新。
-- 应用内更新同时适配新仓库名与新资产命名（`PureTune-for-Mac-v<版本>-arm64.dmg`）；自动更新安装助手可识别任意 `PureTune*.app` 名称，旧版数据目录 `~/Library/Application Support/PureTune` 完整保留。
+- 应用内更新同时适配新仓库名与新资产命名；自动更新安装助手可识别任意 `PureTune*.app` 名称，旧版数据目录 `~/Library/Application Support/PureTune` 完整保留。
 - 保留并包含 v1.3.1 的全部闪退修复、页面修复与更新下载加速。
 
 ---
@@ -68,15 +81,15 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 ## 功能特性
 
 ### 1. 原生 macOS 体验与系统集成
-- **菜单栏图标（TrayIcon）**：显示 PureTune、播放/暂停、上一首、下一首、显示/隐藏桌面歌词、歌词页、设置、退出。
-- **Dock 菜单**：在 Dock 图标上右键 / 长按弹出原生菜单（显示 PureTune、播放/暂停、上一首、下一首、显示/隐藏桌面歌词、设置），实现 macOS 上等价于任务栏快捷操作的能力。
+- **菜单栏图标（TrayIcon）**：显示 PureTune Mac、播放/暂停、上一首、下一首、显示/隐藏桌面歌词、歌词页、设置、退出。
+- **Dock 菜单**：在 Dock 图标上右键 / 长按弹出原生菜单（显示 PureTune Mac、播放/暂停、上一首、下一首、显示/隐藏桌面歌词、设置），实现 macOS 上等价于任务栏快捷操作的能力。
 - **关闭窗口驻留后台**：点击红色关闭按钮后窗口隐藏，音乐不中断；通过菜单栏图标或再次点击 Dock 图标即可恢复窗口。
 - **正在播放（Control Center / 媒体键）**：通过 `libPureTuneNative.dylib`（Swift + MediaPlayer 框架）向系统上报曲名、歌手、专辑、时长、播放进度与封面，支持控制中心、锁屏与键盘媒体键的播放/暂停/上一首/下一首。
 - **全局快捷键**：基于 Carbon `RegisterEventHotKey`，无需辅助功能权限；默认 `⌘⇧Space` 播放/暂停、`⌘⇧←/→` 切歌、`⌘⇧↑/↓` 音量，可在设置中点击后重新录制。
 - **桌面悬浮歌词**：透明无边框置顶窗口，支持多行沉浸 / 传统单行、不透明度与字号调节、拖动记忆位置、原生化「鼠标穿透」（`NSWindow.ignoresMouseEvents`）。
 - **登录时自动启动**：使用用户级 `~/Library/LaunchAgents/com.puretune.mac.plist`，支持 `--silent` 静默启动。
 - **数据目录遵循 macOS 规范**：`~/Library/Application Support/PureTune/`（不再使用 `%AppData%\CloudLitePlayer`）。
-- **应用包与 DMG**：`scripts/package-macos.sh` 生成自包含的 `dist/PureTune for Mac.app` 与可直接分发的 `dist/PureTune-for-Mac-v1.3.2-<arch>.dmg`（内含 Applications 快捷方式拖拽安装），包含 `.icns` 图标、`Info.plist` 并做 ad-hoc 签名，同时输出 `.sha256` 校验文件。
+- **应用包与 DMG**：`scripts/package-macos.sh` 生成自包含的 `dist/PureTune Mac.app` 与可直接分发的 `dist/PureTune-Mac-v1.3.3-<arch>.dmg`（内含 Applications 快捷方式拖拽安装），包含 `.icns` 图标、`Info.plist` 并做 ad-hoc 签名，同时输出 `.sha256` 校验文件。
 - **应用内自动更新**：`设置 → 关于 → 软件更新`（或启动后自动静默检查）会通过 GitHub Releases 检查新版本，按当前芯片（arm64 / x64）自动选择匹配的 `.dmg`，支持下载进度 / 网速显示、取消下载、SHA-256 摘要校验（Release API 提供 `digest` 时）与安装助手自动替换 `.app` 并重启。GitHub API 触发匿名限流（403/429）时会自动回退到解析 Release 页面 HTML，不依赖登录 Token。
 
 ### 2. 双平台音乐账号与曲库
@@ -123,7 +136,7 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 | `WS_EX_TRANSPARENT` 桌面歌词鼠标穿透 | `NSWindow.ignoresMouseEvents` |
 | BASS + WASAPI 独占（`basswasapi.dll`） | BASS CoreAudio 输出 + `kAudioDevicePropertyHogMode` 独占（`libbass.dylib` 等） |
 | 任务栏缩略图悬停播放按钮 / 实时预览（DWM） | 系统 Dock 预览无法由第三方定制按钮；改由 Dock 菜单 + 菜单栏 + 系统「正在播放」/媒体键提供等价操作 |
-| 单文件自解压安装器、应用内自动更新 | 自包含 `PureTune for Mac.app` + `PureTune-for-Mac-v1.3.2-<arch>.dmg`；应用内检查/下载/校验/自动替换重启 |
+| 单文件自解压安装器、应用内自动更新 | 自包含 `PureTune Mac.app` + `PureTune-Mac-v1.3.3-<arch>.dmg`；应用内检查/下载/校验/自动替换重启 |
 | 液态毛玻璃折射着色器（HLSL `.fx/.ps`） | Skia 图像滤镜分层取景折射毛玻璃（关 / 标准 / 强） |
 | 实时频谱可视化 / 逐词着色 | BASS FFT 对称频谱 + 柔焦海浪；YRC / LRC 逐词卡拉 OK 高亮 |
 | 全屏游戏遮挡检测与后台内存工作集裁剪 | 未移植（由 macOS 系统内存管理负责；窗口隐藏到后台时不再渲染玻璃取景） |
@@ -144,7 +157,7 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 | `Esc` | 关闭弹窗 / 退出歌词页 / 退出全屏 |
 | `⌘F` | 聚焦顶部搜索框 |
 | `⌘L` | 打开沉浸歌词页 |
-| `⌘Q` | 退出 PureTune（触发保存与清理） |
+| `⌘Q` | 退出 PureTune Mac（触发保存与清理） |
 
 ### 全局快捷键（默认关闭，可在 设置 → 快捷键 中开启并自定义）
 | 默认组合 | 功能 |
@@ -160,7 +173,7 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 ### 环境要求
 - macOS 12 Monterey 或更高版本（Apple Silicon 或 Intel）
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- Xcode Command Line Tools（`xcode-select --install`）：仅在需要重新编译 Swift 原生桥接库 `libPureTuneNative.dylib` 时需要；仓库已包含预编译的 arm64 版本（`PureTuneForMac/Native/libPureTuneNative.dylib`）。
+- Xcode Command Line Tools（`xcode-select --install`）：仅在需要重新编译 Swift 原生桥接库 `libPureTuneNative.dylib` 时需要；仓库已包含预编译的 arm64 版本（`PureTuneMac/Native/libPureTuneNative.dylib`）。
 
 > 脚本会优先使用 `PATH` 中的 `dotnet`，否则自动使用 `~/.dotnet/dotnet`。如果尚未安装 SDK：
 > ```bash
@@ -177,20 +190,20 @@ cd PureTune
 
 也可以直接使用 dotnet 命令：
 ```bash
-dotnet build PureTuneForMac/PureTuneForMac.csproj -c Release
-dotnet run --project PureTuneForMac/PureTuneForMac.csproj -c Release
+dotnet build PureTuneMac/PureTuneMac.csproj -c Release
+dotnet run --project PureTuneMac/PureTuneMac.csproj -c Release
 ```
 
-### 打包 `PureTune for Mac.app`
+### 打包 `PureTune Mac.app`
 ```bash
-./scripts/package-macos.sh              # 生成 `dist/PureTune for Mac.app` + `dist/PureTune-for-Mac-v1.3.2-arm64.dmg`（自包含运行时）
+./scripts/package-macos.sh              # 生成 `dist/PureTune Mac.app` + `dist/PureTune-Mac-v1.3.3-arm64.dmg`（自包含运行时）
 SELF_CONTAINED=0 ./scripts/package-macos.sh   # 依赖本机已安装 .NET 10 运行时，包体更小
-open "dist/PureTune for Mac.app"
-open dist/PureTune-for-Mac-v1.3.2-arm64.dmg     # 或分发 DMG 给其他 Mac 用户
+open "dist/PureTune Mac.app"
+open dist/PureTune-Mac-v1.3.3-arm64.dmg     # 或分发 DMG 给其他 Mac 用户
 ```
 脚本会：重新编译 Swift 原生桥接库、发布 `osx-<arch>`、把发布文件放入 `Contents/MacOS`、复制 `AppIcon.icns` 到 `Contents/Resources`、写入 `Info.plist`（`com.puretune.mac`、最低 macOS 12、禁止多开等）、执行 ad-hoc 代码签名，并用 `hdiutil` 制作带「应用程序」快捷方式的压缩 DMG 与 `.sha256` 校验文件。未做 Apple Developer ID 公证，分发给其他机器时对方首次打开可能需要在「系统设置 → 隐私与安全性」中放行。
 
-**发布约定（应用内更新依赖）**：在 GitHub 仓库 `Demiannnn0417/PureTune-for-Mac` 创建 Release，上传 `PureTune-for-Mac-v<版本>-arm64.dmg`（Intel 版上传 `PureTune-for-Mac-v<版本>-x64.dmg` 或 `-universal.dmg`）作为 asset；应用会读取最新 Release 的 tag 与匹配资产的下载地址。
+**发布约定（应用内更新依赖）**：在 GitHub 仓库 `Demiannnn0417/PureTune-Mac` 创建 Release，上传 `PureTune-Mac-v<版本>-arm64.dmg`（Intel 版上传 `PureTune-Mac-v<版本>-x64.dmg` 或 `-universal.dmg`）作为 asset；应用会读取最新 Release 的 tag 与匹配资产的下载地址。
 
 ### 运行检查（macOS 可运行）
 ```bash
@@ -222,7 +235,7 @@ PureTune/
 │       ├── AppSettingsService.cs  # 设置持久化、队列恢复、LaunchAgent 自启
 │       ├── LrcParser.cs / LocalMusicService.cs / LocalMusicMetadataReader.cs
 │       └── ...
-├── PureTuneForMac/                # PureTune for Mac Avalonia 应用
+├── PureTuneMac/                # PureTune Mac Avalonia 应用
 │   ├── App.axaml(.cs) / Program.cs / Theme.cs / Icons.cs / Ui.cs
 │   ├── DesktopLyricsWindow.cs     # 桌面悬浮歌词窗口
 │   ├── Controls/                   # AsyncImage / SpectrumVisualizer / LiquidGlassPanel
@@ -277,7 +290,7 @@ PureTune/
 - **QQ 音乐**：当前登录态依赖二维码轮换或 Cookie，平台接口策略可能随时调整；若二维码登录失败，可使用设置/登录弹窗里的「Cookie」方式。
 - **独占输出**：CoreAudio Hog Mode 保证其他应用无法同时使用该输出设备，但 BASS 仍可经 CoreAudio 进行共享管线/采样率适配，不承诺绕过系统混音的 bit-perfect 整数输出；释放独占时 CoreAudio 会重置共享流，因此应用会延迟到暂停淡出结束后再释放，恢复播放时自动重连并重新独占。
 - **Dock 缩略图**：macOS 不提供在 Dock 悬停预览中添加自定义按钮的公开 API，已用 Dock 右键菜单 + 菜单栏 + 正在播放替代；Dock 菜单在开启「辅助功能 → 显示器 → 将窗口最小化至应用程序图标」等系统设置下始终可用。
-- **自动更新**：一键自动替换仅在从 `PureTune for Mac.app` 运行且应用所在目录可写时生效；若从 DMG 直接运行（App Translocation）或从源码 `dotnet run` 运行，会提示并打开下载的更新包供手动拖入「应用程序」。未签名的 ad-hoc 版本更新后首次打开仍可能需在「隐私与安全性」放行；要求 Release 资产命名为 `PureTune-for-Mac-v<版本>-arm64.dmg`（Intel 为 `PureTune-for-Mac-v<版本>-x64.dmg`）。
+- **自动更新**：一键自动替换仅在从 `PureTune Mac.app` 运行且应用所在目录可写时生效；若从 DMG 直接运行（App Translocation）或从源码 `dotnet run` 运行，会提示并打开下载的更新包供手动拖入「应用程序」。未签名的 ad-hoc 版本更新后首次打开仍可能需在「隐私与安全性」放行；要求 Release 资产命名为 `PureTune-Mac-v<版本>-arm64.dmg`（Intel 为 `PureTune-Mac-v<版本>-x64.dmg`）。
 - **Intel 构建**：`ARCH=x64 ./scripts/package-macos.sh` 会尝试构建 x64 `.app`/DMG；Swift 原生桥接库需要可用的 x86_64 Swift 工具链（部分仅安装 Command Line Tools 的 Intel 环境可能需完整 Xcode），BASS dylib 本身为 universal。
 - **未移植项**：DirectX/全屏游戏遮挡自动低功耗与工作集裁剪。其余上游 Windows 功能均已找到 macOS 等价实现或替代交互。
 - 首次访问网络或媒体键时，macOS 可能弹出系统权限提示（如网络、自动化/媒体控制），请按系统提示允许。
