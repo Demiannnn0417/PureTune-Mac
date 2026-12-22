@@ -51,6 +51,7 @@ public static class Program
                     else if (mode == "toggles") await RunToggles(window, outDir);
                     else if (mode == "themes") await RunThemes(window, outDir);
                     else if (mode == "improvements") await RunImprovements(window, outDir);
+                    else if (mode == "mainstream") await RunMainstream(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -390,6 +391,77 @@ public static class Program
         window.DebugShowSettings("lyrics");
         await Task.Delay(350);
         Capture(window, outDir, "lyrics-settings-improved");
+    }
+
+    static async Task RunMainstream(MainWindow window, string outDir)
+    {
+        await Task.Delay(600);
+        var settings = Field<AppSettings>(window, "_settings");
+        // --- queue append + clear upcoming ---
+        var player = Field<AudioPlayerService>(window, "_player");
+        var tracks = new List<TrackItem>
+        {
+            new() { Id = 101, Source = MusicSource.Local, ExternalId = "/tmp/a.wav", Name = "A", Artists = "X", DurationMs = 180000 },
+            new() { Id = 102, Source = MusicSource.Local, ExternalId = "/tmp/b.wav", Name = "B", Artists = "X", DurationMs = 180000 },
+            new() { Id = 103, Source = MusicSource.Local, ExternalId = "/tmp/c.wav", Name = "C", Artists = "X", DurationMs = 180000 },
+        };
+        player.SetQueueAndSelect(tracks, tracks[0]);
+        var extra = new TrackItem { Id = 104, Source = MusicSource.Local, ExternalId = "/tmp/d.wav", Name = "D", Artists = "X", DurationMs = 180000 };
+        player.AppendToQueue(new[] { extra });
+        Log($"queue after append: count={player.Queue.Count} names={string.Join(",", player.Queue.Select(t => t.Name))}");
+        window.DebugShowQueue();
+        await Task.Delay(300);
+        Capture(window, outDir, "queue-with-items");
+        int cleared = player.ClearUpcoming();
+        Call(window, "RenderQueue");
+        await Task.Delay(200);
+        Log($"queue after clear upcoming: cleared={cleared} count={player.Queue.Count} names={string.Join(",", player.Queue.Select(t => t.Name))}");
+        Capture(window, outDir, "queue-cleared");
+        Call(window, "ToggleQueue");
+        await Task.Delay(200);
+        // --- sleep timer ---
+        window.DebugLoadFakeTrack(false);
+        Call(window, "StartSleepTimer", 30);
+        Log($"sleep 30m: status='{Call(window, "SleepTimerStatusText")}' minutes={Field<int>(window, "_sleepTimerMinutes")} endSet={Field<DateTime?>(window, "_sleepTimerEndUtc") != null}");
+        Call(window, "SetSleepAtTrackEnd");
+        Log($"sleep track-end: status='{Call(window, "SleepTimerStatusText")}' atEnd={Field<bool>(window, "_sleepAtTrackEnd")}");
+        Call(window, "CancelSleepTimer");
+        Log($"sleep cancelled: status='{Call(window, "SleepTimerStatusText")}' toast={ToastText(window)}");
+        // Simulate 1-minute timer expiry (force end timestamp to the past, wait for tick)
+        Call(window, "StartSleepTimer", 1);
+        typeof(MainWindow).GetField("_sleepTimerEndUtc", Flags)!.SetValue(window, DateTime.UtcNow.AddMilliseconds(-100));
+        await Task.Delay(900);
+        Log($"sleep expired: endSet={Field<DateTime?>(window, "_sleepTimerEndUtc") != null} status='{Call(window, "SleepTimerStatusText")}' toast={ToastText(window)}");
+        window.DebugShowSettings("playback");
+        await Task.Delay(350);
+        Capture(window, outDir, "playback-settings-sleep");
+        window.DebugCloseDialog();
+        await Task.Delay(200);
+        // --- desktop lyrics romaji (immersive + classic) ---
+        settings.ShowLyricsTranslation = true;
+        settings.ShowLyricsRomaji = true;
+        window.DebugLoadFakeTrack(false);
+        var lrc = LrcParser.Parse(
+            "[00:01.00]Hello world\n[00:04.00]Second line",
+            "[00:01.00]你好世界\n[00:04.00]第二行",
+            "[00:01.00]he-llo world\n[00:04.00]se-kon-do");
+        typeof(MainWindow).GetField("_lyrics", Flags)!.SetValue(window, lrc);
+        typeof(MainWindow).GetField("_activeLyric", Flags)!.SetValue(window, 0);
+        Call(window, "RefreshDesktopLyrics");
+        window.DebugShowDesktopLyrics();
+        await Task.Delay(700);
+        var dl = Field<Window>(window, "_desktopLyrics");
+        Call(dl, "UpdateContent");
+        await Task.Delay(150);
+        Log($"desktop lyrics immersive romaji: roma={HasText(dl, "he-llo")} trans={HasText(dl, "你好世界")} ru={HasText(dl, "Second")}");
+        Capture(dl, outDir, "desktop-lyrics-romaji");
+        settings.DesktopLyricsStyle = "Classic";
+        Call(dl, "ApplyStyleFromSettings");
+        await Task.Delay(300);
+        Log($"desktop lyrics classic combined: all={HasText(dl, "he-llo") && HasText(dl, "你好世界")}");
+        Capture(dl, outDir, "desktop-lyrics-classic-romaji");
+        settings.DesktopLyricsStyle = "Immersive";
+        Call(dl, "ApplyStyleFromSettings");
     }
 
     static async Task RunResize(MainWindow window, string outDir)

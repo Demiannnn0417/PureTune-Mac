@@ -93,6 +93,7 @@ public sealed partial class MainWindow
             };
             _trayIcon.Clicked += (_, _) => RestoreFromTray();
             TrayIcon.SetIcons(Application.Current!, new TrayIcons { _trayIcon });
+            UpdateTrayToolTip();
         }
         catch (Exception ex)
         {
@@ -189,8 +190,31 @@ public sealed partial class MainWindow
         }
     }
 
+    private void UpdateTrayToolTip()
+    {
+        if (_trayIcon == null) return;
+        string text;
+        if (_currentTrack == null)
+            text = "PureTune Mac — 轻量原生音乐播放器";
+        else
+            text = $"{(_player.IsPlaying ? "正在播放" : "已暂停")}：{_currentTrack.Name} — {_currentTrack.Artists}";
+        if (_sleepTimerEndUtc is { } end)
+        {
+            var remain = end - DateTime.UtcNow;
+            if (remain < TimeSpan.Zero) remain = TimeSpan.Zero;
+            int totalSec = (int)Math.Ceiling(remain.TotalSeconds);
+            text += $" · 定时关闭 {totalSec / 60:00}:{totalSec % 60:00}";
+        }
+        else if (_sleepAtTrackEnd)
+        {
+            text += " · 播完当前歌曲后暂停";
+        }
+        try { _trayIcon.ToolTipText = text; } catch { }
+    }
+
     private void UpdateNowPlaying()
     {
+        UpdateTrayToolTip();
         try
         {
             if (_currentTrack == null)

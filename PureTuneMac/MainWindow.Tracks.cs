@@ -1363,6 +1363,14 @@ public sealed partial class MainWindow
             bool ok = _player.InsertNext(track);
             ShowToast(ok ? $"已将「{track.Name}」设为下一首播放" : "当前没有正在播放的队列");
         }));
+        items.Add(Ui.Menu("添加到播放队列", () =>
+        {
+            bool exists = _player.Queue.Any(t => t.Id == track.Id && t.Source == track.Source);
+            if (exists) { ShowToast("歌曲已在播放队列中"); return; }
+            _player.AppendToQueue(new[] { track });
+            if (_isQueueOpen) RenderQueue();
+            ShowToast($"已添加到播放队列：「{track.Name}」", 1.8);
+        }));
 
         // Add-to-playlist submenu
         var editable = _createdPlaylists.Where(p => p.Source == track.Source && p.IsMine &&

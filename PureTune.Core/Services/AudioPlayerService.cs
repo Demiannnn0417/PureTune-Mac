@@ -25,6 +25,7 @@ public class AudioPlayerService : IDisposable
     private CancellationTokenSource? _playCts;
     private CancellationTokenSource? _preloadCts;
     private Func<bool>? _preloadIsValid;
+    private bool _stopAfterCurrent;
     private double _targetVolume = 0.75;
     private TimeSpan? _pendingSeekTarget;
     private DateTime _seekHoldUntil = DateTime.MinValue;
@@ -145,6 +146,7 @@ public class AudioPlayerService : IDisposable
     public event Action<TrackItem>? RequestNextPrefetch;
     public event Action<TrackItem, string>? StreamPlaybackFailed;
     public event Action? PlaybackOrderChanged;
+    public event Action? StopAfterCurrentReached;
     public event Action<TrackItem, TimeSpan>? StreamReconnectRequested;
 
     public AudioPlayerService()
@@ -219,6 +221,12 @@ public class AudioPlayerService : IDisposable
                 _playWhenReady = IsPlaying = false;
                 StopTimer();
                 PlayStateChanged?.Invoke(false);
+                if (_stopAfterCurrent)
+                {
+                    _stopAfterCurrent = false;
+                    StopAfterCurrentReached?.Invoke();
+                    return;
+                }
 
                 var next = GetNextTrack(manual: false);
                 if (next != null)
@@ -295,7 +303,7 @@ public class AudioPlayerService : IDisposable
             }
 
             // 剩余 <= 14s 按需延迟拿链 + 预热下一首解码句柄（防防盗链过期，内存增量 < 1MB）
-            if (dur.TotalSeconds > 18 && CurrentTrack != null && _prefetchTriggeredForTrackId != CurrentTrack.Id)
+            if (!_stopAfterCurrent && dur.TotalSeconds > 18 && CurrentTrack != null && _prefetchTriggeredForTrackId != CurrentTrack.Id)
             {
                 double remaining = (dur - pos).TotalSeconds;
                 if (remaining <= 14.0 && remaining > 0.5)
@@ -846,6 +854,36 @@ public class AudioPlayerService : IDisposable
             _ => PlayMode.Sequential
         };
         return Mode;
+    }
+
+    /// <summary>睡眠定时器「播完当前歌曲」：跳过预取并在当前曲目自然结束时停止，不自动切到下一首。</summary>
+    public void SetStopAfterCurrent(bool stop)
+    {
+        VerifyAccess();
+        if (_stopAfterCurrent == stop) return;
+        _stopAfterCurrent = stop;
+        if (stop) InvalidatePreload();
+    }
+
+    /// <summary>清空当前曲目之后的所有待播歌曲（保留正在播放的曲目与播放状态）。</summary>
+    public int ClearUpcoming()
+    {
+        VerifyAccess();
+        if (_currentIndex < 0 || _queue.Count <= _currentIndex + 1) return 0;
+        int removed = 0;
+        for (int i = _queue.Count - 1; i > _currentIndex; i--)
+        {
+            var t = _queue[i];
+            _originalQueue.RemoveAll(o => o.Id == t.Id && o.Source == t.Source);
+            _queue.RemoveAt(i);
+            removed++;
+        }
+        if (removed > 0)
+        {
+            InvalidatePreload();
+            PlaybackOrderChanged?.Invoke();
+        }
+        return removed;
     }
 
     /// <summary>取消旧预加载；手动切歌可保留目标曲目的热切句柄。</summary>

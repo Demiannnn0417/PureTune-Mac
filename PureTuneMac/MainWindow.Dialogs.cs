@@ -897,6 +897,18 @@ public sealed partial class MainWindow
             Ui.B(MacNative.IsExclusiveAudioActive() ? t.Good : t.TextSecondary), wrap: true, maxLines: 2);
         stack.Children.Add(_exclusiveStatusText);
 
+        stack.Children.Add(SettingsSection("定时关闭"));
+        stack.Children.Add(Ui.Muted(SleepTimerStatusText(), 12, wrap: true, maxLines: 2));
+        var sleepChips = new List<Control>();
+        sleepChips.Add(ChoiceChip("关闭", _sleepTimerEndUtc == null && !_sleepAtTrackEnd, () => CancelSleepTimer()));
+        foreach (int mins in new[] { 15, 30, 60 })
+        {
+            int m = mins;
+            sleepChips.Add(ChoiceChip($"{mins} 分钟", _sleepTimerEndUtc != null && _sleepTimerMinutes == mins, () => StartSleepTimer(m)));
+        }
+        sleepChips.Add(ChoiceChip("播完当前歌曲", _sleepAtTrackEnd, SetSleepAtTrackEnd));
+        stack.Children.Add(ChipsWrap(sleepChips.ToArray()));
+
         stack.Children.Add(SettingsSection("启动与后台"));
         stack.Children.Add(Ui.SettingRow("登录时自动启动 PureTune Mac", "在 macOS 用户级 LaunchAgents 中注册 PureTune Mac，下次登录自动运行。", Ui.ToggleSwitch(AppSettingsService.IsLaunchAtStartupEnabled(), v =>
         {
@@ -944,6 +956,7 @@ public sealed partial class MainWindow
             _settings.ShowLyricsRomaji = v; SaveSettings();
             UpdateLyricsToggleButtons();
             RefreshLyricsDisplay();
+            RefreshDesktopLyrics();
             NotifyIfLyricsAuxiliaryMissing(v, "roma");
             RenderSettingsDialog();
         })));

@@ -14,6 +14,10 @@ public sealed partial class MainWindow
 {
     private bool _reconnecting;
     private long _lastNowPlayingSecond = -1;
+    private DispatcherTimer? _sleepTimer;
+    private DateTime? _sleepTimerEndUtc;
+    private int _sleepTimerMinutes;
+    private bool _sleepAtTrackEnd;
 
     public event Action? LikeStateChanged;
 
@@ -112,6 +116,7 @@ public sealed partial class MainWindow
             await StartTrackAsync(track, pos);
         });
         _player.GaplessTrackAdvanced += track => RunOnUi(() => OnGaplessAdvanced(track));
+        _player.StopAfterCurrentReached += () => RunOnUi(OnSleepAtTrackEndReached);
         _player.RequestNextPrefetch += next => RunOnUi(async () => await PrefetchNextAsync(next));
         _player.PlaybackOrderChanged += () => RunOnUi(() =>
         {
@@ -492,6 +497,109 @@ public sealed partial class MainWindow
         }
         var prev = _player.GetPreviousTrack();
         if (prev != null) await StartTrackAsync(prev, 0);
+    }
+
+    private void EnsureSleepTimer()
+    {
+        if (_sleepTimer != null) return;
+        _sleepTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _sleepTimer.Tick += (_, _) => TickSleepTimer();
+        _sleepTimer.Start();
+    }
+
+    private void TickSleepTimer()
+    {
+        if (_sleepTimerEndUtc is not { } end)
+        {
+            if (_sleepAtTrackEnd) UpdateTrayToolTip();
+            return;
+        }
+        if (end - DateTime.UtcNow > TimeSpan.Zero)
+        {
+            UpdateTrayToolTip();
+            return;
+        }
+        _sleepTimerEndUtc = null;
+        _sleepTimerMinutes = 0;
+        _sleepAtTrackEnd = false;
+        _player.SetStopAfterCurrent(false);
+        UpdateTrayToolTip();
+        bool paused = false;
+        if (_player.IsPlaying)
+        {
+            _player.TogglePlayPause();
+            UpdatePlayButton();
+            UpdateNowPlaying();
+            RefreshDesktopLyrics();
+            UpdateImmersivePlayState();
+            paused = true;
+        }
+        ShowToast(paused ? "定时关闭：已暂停播放" : "定时关闭时间已到", 2.6);
+        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+    }
+
+    private static string FormatSleepMinutes(int minutes) =>
+        minutes >= 60 ? (minutes % 60 == 0 ? $"{minutes / 60} 小时" : $"{minutes / 60.0:0.#} 小时") : $"{minutes} 分钟";
+
+    internal void StartSleepTimer(int minutes)
+    {
+        if (minutes <= 0) return;
+        EnsureSleepTimer();
+        _sleepAtTrackEnd = false;
+        _player.SetStopAfterCurrent(false);
+        _sleepTimerMinutes = minutes;
+        _sleepTimerEndUtc = DateTime.UtcNow.AddMinutes(minutes);
+        UpdateTrayToolTip();
+        ShowToast($"定时关闭：将在 {FormatSleepMinutes(minutes)}后暂停播放", 2.2);
+        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+    }
+
+    internal void SetSleepAtTrackEnd()
+    {
+        EnsureSleepTimer();
+        if (_currentTrack == null) { ShowToast("还没有播放歌曲"); return; }
+        _sleepTimerEndUtc = null;
+        _sleepTimerMinutes = 0;
+        _sleepAtTrackEnd = true;
+        _player.SetStopAfterCurrent(true);
+        UpdateTrayToolTip();
+        ShowToast("定时关闭：当前歌曲播放结束后将暂停", 2.4);
+        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+    }
+
+    internal void CancelSleepTimer()
+    {
+        bool had = _sleepTimerEndUtc != null || _sleepAtTrackEnd;
+        _sleepTimerEndUtc = null;
+        _sleepTimerMinutes = 0;
+        _sleepAtTrackEnd = false;
+        _player.SetStopAfterCurrent(false);
+        UpdateTrayToolTip();
+        if (had) ShowToast("已取消定时关闭", 1.8);
+        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+    }
+
+    private void OnSleepAtTrackEndReached()
+    {
+        if (!_sleepAtTrackEnd) return;
+        _sleepAtTrackEnd = false;
+        _sleepTimerEndUtc = null;
+        _sleepTimerMinutes = 0;
+        UpdateTrayToolTip();
+        ShowToast("定时关闭：当前歌曲已播放完毕，已暂停播放", 2.8);
+        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+    }
+
+    internal string SleepTimerStatusText()
+    {
+        if (_sleepTimerEndUtc is { } end)
+        {
+            var remain = end - DateTime.UtcNow;
+            if (remain < TimeSpan.Zero) remain = TimeSpan.Zero;
+            int totalSec = (int)Math.Ceiling(remain.TotalSeconds);
+            return $"当前：剩余 {totalSec / 60:00}:{totalSec % 60:00} 后暂停播放";
+        }
+        return _sleepAtTrackEnd ? "当前：播放完当前歌曲后暂停" : "当前：未开启定时关闭";
     }
 
     private void ShowQualityMenu()

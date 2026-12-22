@@ -194,6 +194,7 @@ public sealed partial class MainWindow
         SaveSettings();
         UpdateLyricsToggleButtons();
         RefreshLyricsDisplay();
+        RefreshDesktopLyrics();
         NotifyIfLyricsAuxiliaryMissing(_settings.ShowLyricsRomaji, "roma");
     }
 

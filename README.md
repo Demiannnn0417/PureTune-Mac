@@ -1,6 +1,6 @@
 # PureTune Mac
 
-> 当前版本：**v1.5.0（PureTune Mac）** · 轻量级 macOS 原生体验桌面音乐播放器 · 基于 **.NET 10 + Avalonia** 与 **BASS 0ms 无缝连播引擎**
+> 当前版本：**v1.6.0（PureTune Mac）** · 轻量级 macOS 原生体验桌面音乐播放器 · 基于 **.NET 10 + Avalonia** 与 **BASS 0ms 无缝连播引擎**
 > 上游作者：**i-han9** · 上游项目：[i-han9/PureTune](https://github.com/i-han9/PureTune)
 
 PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。本仓库在保留上游核心能力（网易云音乐 / QQ 音乐双平台账号与曲库协议、BASS 无缝播放引擎、本地开放格式音乐与歌词）的基础上，将界面和系统集成层重写为 **macOS 原生体验版本**：
@@ -10,6 +10,15 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 - **核心复用**：网易云 / QQ 音乐协议、加密与地址校验、BASS 无缝混音引擎、歌词解析、本地音乐标签读取等核心代码从上游移植到跨平台 `PureTune.Core`。
 
 > 原 Windows WPF 工程仍完整保留在 [`CloudLitePlayer/`](CloudLitePlayer/) 目录中，原始 Windows 版说明保留在 [`docs/README-Windows.md`](docs/README-Windows.md)，便于对照或继续维护 Windows 版本。macOS 版本的默认工程为 `PureTuneMac` + `PureTune.Core`。
+
+---
+
+## v1.6.0 更新（参考主流音乐软件：定时关闭 · 队列管理 · 桌面歌词音译 · 菜单栏正在播放）
+
+- **定时关闭（睡眠定时器）**：`设置 → 播放 → 定时关闭` 支持 15 / 30 / 60 分钟与「播完当前歌曲」；到点或当前曲目自然结束后自动暂停播放并提示。选择「播完当前歌曲」时会取消下一首预加载，确保不会无缝切到下一首。
+- **播放队列增强**：歌曲「更多」菜单新增「添加到播放队列」；队列面板右上角新增清空待播按钮（保留当前播放曲目），空状态文案同步补充队列添加入口说明。
+- **桌面歌词显示音译 / 罗马音**：多行沉浸桌面歌词新增独立音译行（罗马音 / 粤拼等），传统单行模式将音译与翻译合并为一行显示；与沉浸歌词页的「音」开关及设置页开关实时同步。
+- **菜单栏正在播放提示**：菜单栏图标悬停提示实时显示「正在播放 / 已暂停：歌曲 — 歌手」，开启定时关闭时附带剩余倒计时或「播完当前歌曲后暂停」状态。
 
 ---
 
@@ -128,10 +137,10 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 - **关闭窗口驻留后台**：点击红色关闭按钮后窗口隐藏，音乐不中断；通过菜单栏图标或再次点击 Dock 图标即可恢复窗口。
 - **正在播放（Control Center / 媒体键）**：通过 `libPureTuneNative.dylib`（Swift + MediaPlayer 框架）向系统上报曲名、歌手、专辑、时长、播放进度与封面，支持控制中心、锁屏与键盘媒体键的播放/暂停/上一首/下一首。
 - **全局快捷键**：基于 Carbon `RegisterEventHotKey`，无需辅助功能权限；默认 `⌘⇧Space` 播放/暂停、`⌘⇧←/→` 切歌、`⌘⇧↑/↓` 音量，可在设置中点击后重新录制。
-- **桌面悬浮歌词**：透明无边框置顶窗口，支持多行沉浸 / 传统单行、不透明度与字号调节、拖动记忆位置、原生化「鼠标穿透」（`NSWindow.ignoresMouseEvents`）。
+- **桌面悬浮歌词**：透明无边框置顶窗口，支持多行沉浸 / 传统单行、同步显示翻译与音译 / 罗马音、不透明度与字号调节、拖动记忆位置、原生化「鼠标穿透」（`NSWindow.ignoresMouseEvents`）。
 - **登录时自动启动**：使用用户级 `~/Library/LaunchAgents/com.puretune.mac.plist`，支持 `--silent` 静默启动。
 - **数据目录遵循 macOS 规范**：`~/Library/Application Support/PureTune/`（不再使用 `%AppData%\CloudLitePlayer`）。
-- **应用包与 DMG**：`scripts/package-macos.sh` 生成自包含的 `dist/PureTune Mac.app` 与可直接分发的 `dist/PureTune-Mac-v1.5.0-<arch>.dmg`（内含 Applications 快捷方式拖拽安装），包含 `.icns` 图标、`Info.plist` 并做 ad-hoc 签名，同时输出 `.sha256` 校验文件。
+- **应用包与 DMG**：`scripts/package-macos.sh` 生成自包含的 `dist/PureTune Mac.app` 与可直接分发的 `dist/PureTune-Mac-v1.6.0-<arch>.dmg`（内含 Applications 快捷方式拖拽安装），包含 `.icns` 图标、`Info.plist` 并做 ad-hoc 签名，同时输出 `.sha256` 校验文件。
 - **应用内自动更新**：`设置 → 关于 → 软件更新`（或启动后自动静默检查）会通过 GitHub Releases 检查新版本，按当前芯片（arm64 / x64）自动选择匹配的 `.dmg`，支持下载进度 / 网速显示、取消下载、SHA-256 摘要校验（Release API 提供 `digest` 时）与安装助手自动替换 `.app` 并重启。GitHub API 触发匿名限流（403/429）时会自动回退到解析 Release 页面 HTML，不依赖登录 Token。
 
 ### 2. 双平台音乐账号与曲库
@@ -145,8 +154,8 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 - **在线音质**：网易云 9 档（标准 / 较高 / 极高 / 无损 / Hi-Res / 高清臻音 / 臻音全景 / 沉浸环绕声 / 超清母带），QQ 音乐 7 档（标准 / 高品 / HQ / SQ 无损 / Hi-Res / 全景声 / 臻品母带 2.0）；服务端降级时显示真实音质；播放中切换音质保持进度。
 - **弱网保护**：剩余 14 秒按需预取下一首直链并预热解码；播放停滞看门狗触发刷新直链断点续连；网易云播放地址经域名白名单与 DNS 公网校验。
 - **独占音频输出（CoreAudio Hog Mode）**：在 `设置 → 播放 → 独占音频输出` 开启后，播放时通过 macOS CoreAudio `kAudioDevicePropertyHogMode` 独占当前输出设备，阻止其他应用同时向该设备发声（避免被打断/混音）；暂停淡出结束后、停止或退出时自动释放，恢复播放时重新获取；设备已被其他进程占用时自动回退共享输出并提示。
-- **播放细节**：列表循环 / 单曲循环 / 随机播放 / 心动模式（网易云）、暂停柔和淡出（关 / 0.4s / 0.65s / 1.0s）、音量与静音记忆、音频输出设备热切换、播放记录上报（网易云 Scrobble）在播放 15 秒后触发、退出/后台自动保存队列与进度、下次启动可续播（本地音乐同样支持跨重启恢复）。
-- **播放队列**：右侧悬浮队列面板，显示正在播放与待播列表，可立即播放或移除歌曲。
+- **播放细节**：列表循环 / 单曲循环 / 随机播放 / 心动模式（网易云）、暂停柔和淡出（关 / 0.4s / 0.65s / 1.0s）、定时关闭（15 / 30 / 60 分钟或播完当前歌曲）、音量与静音记忆、音频输出设备热切换、播放记录上报（网易云 Scrobble）在播放 15 秒后触发、退出/后台自动保存队列与进度、下次启动可续播（本地音乐同样支持跨重启恢复）。
+- **播放队列**：右侧悬浮队列面板，显示正在播放与待播列表，可立即播放、从待播中移除或一键清空待播；歌曲「更多」菜单支持「下一首播放」与「添加到播放队列」。
 
 ### 4. 本地音乐
 - 导入单个/多个文件或整个文件夹（`StorageProvider` 原生文件选择器），仅支持未加密开放格式：`.mp3 / .flac / .wav / .m4a / .aac / .ogg / .opus / .wma`。
@@ -178,7 +187,7 @@ PureTune 原本是一款基于 .NET 10 WPF 的 Windows 桌面音乐播放器。�
 | `WS_EX_TRANSPARENT` 桌面歌词鼠标穿透 | `NSWindow.ignoresMouseEvents` |
 | BASS + WASAPI 独占（`basswasapi.dll`） | BASS CoreAudio 输出 + `kAudioDevicePropertyHogMode` 独占（`libbass.dylib` 等） |
 | 任务栏缩略图悬停播放按钮 / 实时预览（DWM） | 系统 Dock 预览无法由第三方定制按钮；改由 Dock 菜单 + 菜单栏 + 系统「正在播放」/媒体键提供等价操作 |
-| 单文件自解压安装器、应用内自动更新 | 自包含 `PureTune Mac.app` + `PureTune-Mac-v1.5.0-<arch>.dmg`；应用内检查/下载/校验/自动替换重启 |
+| 单文件自解压安装器、应用内自动更新 | 自包含 `PureTune Mac.app` + `PureTune-Mac-v1.6.0-<arch>.dmg`；应用内检查/下载/校验/自动替换重启 |
 | 液态毛玻璃折射着色器（HLSL `.fx/.ps`） | Skia 图像滤镜分层取景折射毛玻璃（关 / 标准 / 强） |
 | 实时频谱可视化 / 逐词着色 | BASS FFT 对称频谱 + 柔焦海浪；YRC / LRC 逐词卡拉 OK 高亮 |
 | 全屏游戏遮挡检测与后台内存工作集裁剪 | 未移植（由 macOS 系统内存管理负责；窗口隐藏到后台时不再渲染玻璃取景） |
@@ -239,10 +248,10 @@ dotnet run --project PureTuneMac/PureTuneMac.csproj -c Release
 
 ### 打包 `PureTune Mac.app`
 ```bash
-./scripts/package-macos.sh              # 生成 `dist/PureTune Mac.app` + `dist/PureTune-Mac-v1.5.0-arm64.dmg`（自包含运行时）
+./scripts/package-macos.sh              # 生成 `dist/PureTune Mac.app` + `dist/PureTune-Mac-v1.6.0-arm64.dmg`（自包含运行时）
 SELF_CONTAINED=0 ./scripts/package-macos.sh   # 依赖本机已安装 .NET 10 运行时，包体更小
 open "dist/PureTune Mac.app"
-open dist/PureTune-Mac-v1.5.0-arm64.dmg     # 或分发 DMG 给其他 Mac 用户
+open dist/PureTune-Mac-v1.6.0-arm64.dmg     # 或分发 DMG 给其他 Mac 用户
 ```
 脚本会：重新编译 Swift 原生桥接库、发布 `osx-<arch>`、把发布文件放入 `Contents/MacOS`、复制 `AppIcon.icns` 到 `Contents/Resources`、写入 `Info.plist`（`com.puretune.mac`、最低 macOS 12、禁止多开等）、执行 ad-hoc 代码签名，并用 `hdiutil` 制作带「应用程序」快捷方式的压缩 DMG 与 `.sha256` 校验文件。未做 Apple Developer ID 公证，分发给其他机器时对方首次打开可能需要在「系统设置 → 隐私与安全性」中放行。
 

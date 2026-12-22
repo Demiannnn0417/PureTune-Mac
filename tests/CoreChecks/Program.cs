@@ -284,6 +284,27 @@ internal static class Program
         player.StopImmediatelyForSwitch();
         Check(player.Queue.Count == 1 && player.CurrentTrack == track, "queue identity preserved");
         player.Dispose();
+        // Queue clear-upcoming + stop-after-current (sleep timer) checks.
+        using (var queuePlayer = new AudioPlayerService { Volume = 0.2, PauseFadeMs = 0 })
+        {
+            var t2 = new TrackItem { Id = -43, Source = MusicSource.Local, ExternalId = wav, Name = "Next", Artists = "A", DurationMs = 2000 };
+            var t3 = new TrackItem { Id = -44, Source = MusicSource.Local, ExternalId = wav, Name = "Later", Artists = "A", DurationMs = 2000 };
+            var t4 = new TrackItem { Id = -45, Source = MusicSource.Local, ExternalId = wav, Name = "Added", Artists = "A", DurationMs = 2000 };
+            queuePlayer.SetQueueAndSelect(new[] { track, t2, t3 }, track);
+            queuePlayer.AppendToQueue(new[] { t4 });
+            Check(queuePlayer.Queue.Count == 4, "append to queue adds a single track");
+            bool stopReached = false;
+            queuePlayer.StopAfterCurrentReached += () => stopReached = true;
+            bool startedStop = await queuePlayer.PlayUrlAsync(track, wav, isLocalFile: true);
+            queuePlayer.SetStopAfterCurrent(true);
+            for (int i = 0; i < 40 && !stopReached; i++) await Task.Delay(100);
+            Check(startedStop && stopReached && !queuePlayer.IsPlaying && queuePlayer.CurrentTrack?.Id == track.Id,
+                "stop-after-current pauses at track end without advancing to the next track");
+            int cleared = queuePlayer.ClearUpcoming();
+            Check(cleared == 3 && queuePlayer.Queue.Count == 1 && queuePlayer.CurrentTrack?.Id == track.Id,
+                "clear upcoming keeps only the current track");
+        }
+
         try { Directory.Delete(dir, true); } catch { }
     }
 

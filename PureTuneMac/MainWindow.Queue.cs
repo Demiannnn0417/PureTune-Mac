@@ -54,13 +54,22 @@ public sealed partial class MainWindow
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Margin = new Thickness(16, 14, 16, 12) };
 
         // Header
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 36 };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Height = 36 };
         var headLeft = Ui.Row(8,
             Ui.Text("播放队列", 17, FontWeight.Bold, Ui.B(t.TextPrimary)),
             Ui.Pill($"{queue.Count} 首", AppTheme.WithAlpha(t.Accent, 0.15), t.Accent, 10.5, 21, 8));
         header.Children.Add(headLeft);
+        var clearUpcoming = Ui.IconButton(Icons.Trash, "清空待播歌曲", () =>
+        {
+            int removed = _player.ClearUpcoming();
+            ShowToast(removed > 0 ? $"已清空 {removed} 首待播歌曲" : "没有待播歌曲", 1.8);
+            RenderQueue();
+        }, 30, 15, t.TextMuted, t.Hover, 9);
+        clearUpcoming.IsVisible = upcoming.Count > 0;
+        Grid.SetColumn(clearUpcoming, 1);
+        header.Children.Add(clearUpcoming);
         var close = Ui.IconButton(Icons.Close, "关闭队列", ToggleQueue, 30, 16, t.TextSecondary, t.Hover, 9);
-        Grid.SetColumn(close, 1);
+        Grid.SetColumn(close, 2);
         header.Children.Add(close);
         layout.Children.Add(header);
 
@@ -80,7 +89,7 @@ public sealed partial class MainWindow
             };
             emptyStack.Children.Add(new Border { Width = 58, Height = 58, CornerRadius = new CornerRadius(29), Background = Ui.B(t.Surface), Child = Ui.Icon(Icons.Queue, 26, Ui.B(t.TextMuted)), HorizontalAlignment = HorizontalAlignment.Center });
             emptyStack.Children.Add(Ui.Text("后面没有待播歌曲了", 13.5, FontWeight.Medium, Ui.B(t.TextSecondary)));
-            emptyStack.Children.Add(Ui.Text("从任意歌单开始播放，队列会显示在这里。", 12, fg: Ui.B(t.TextMuted), wrap: true, maxLines: 2, align: TextAlignment.Center));
+            emptyStack.Children.Add(Ui.Text("从任意歌单开始播放，或通过歌曲「更多」菜单添加歌曲到队列。", 12, fg: Ui.B(t.TextMuted), wrap: true, maxLines: 2, align: TextAlignment.Center));
             listHost.Children.Add(new Border { Child = emptyStack });
         }
         else

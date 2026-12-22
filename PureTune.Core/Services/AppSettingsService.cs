@@ -6,7 +6,7 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.5.0";
+    public const string CurrentAppVersion = "1.6.0";
 
     public string LastSeenVersion { get; set; } = string.Empty;
     // AppleMusic (默认 Apple Music 浅色), AppleMusicDark, Spotify, SpotifyLight, Dynamic, WarmSand

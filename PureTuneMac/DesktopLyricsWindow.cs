@@ -14,7 +14,7 @@ public sealed class DesktopLyricsWindow : Window
     private readonly MainWindow _owner;
     private readonly Border _panel;
     private readonly Grid _root;
-    private TextBlock? _prevText, _currentText, _nextText, _transText, _titleText;
+    private TextBlock? _prevText, _currentText, _nextText, _transText, _romaText, _titleText;
     private bool _clickThrough;
     private bool _allowClose;
     private bool _positionInitialized;
@@ -94,7 +94,7 @@ public sealed class DesktopLyricsWindow : Window
         }
 
         _panel.Child = null;
-        _prevText = _currentText = _nextText = _transText = _titleText = null;
+        _prevText = _currentText = _nextText = _transText = _romaText = _titleText = null;
 
         if (clickThrough)
         {
@@ -108,10 +108,12 @@ public sealed class DesktopLyricsWindow : Window
             var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             _prevText = MakeLine(immersive ? 17 : 0, 0.36, Colors.White);
             _currentText = MakeLine(immersive ? s.DesktopLyricsImmersiveFontSize : s.DesktopLyricsFontSize, 1.0, Colors.White, bold: true, shadow: true);
+            _romaText = MakeLine(immersive ? 12.5 : 0, 0.68, Colors.White, shadow: true);
             _transText = MakeLine(immersive ? 13 : 0, 0.8, Colors.White, shadow: true);
             _nextText = MakeLine(immersive ? 17 : 0, 0.4, Colors.White, shadow: true);
             if (immersive) stack.Children.Add(_prevText);
             stack.Children.Add(_currentText);
+            if (immersive) stack.Children.Add(_romaText);
             if (immersive) stack.Children.Add(_transText);
             if (immersive) stack.Children.Add(_nextText);
             _panel.Child = stack;
@@ -148,6 +150,7 @@ public sealed class DesktopLyricsWindow : Window
             var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
             _prevText = MakeLine(immersive ? 15 : 0, 0.42, AppTheme.C("#FFFFFFFF"));
             _currentText = MakeLine(immersive ? s.DesktopLyricsImmersiveFontSize : s.DesktopLyricsFontSize, 1.0, Colors.White, bold: immersive, center: !immersive);
+            _romaText = MakeLine(immersive ? 12.5 : 0, 0.7, AppTheme.C("#D9FFFFFF"));
             _transText = MakeLine(immersive ? 12.5 : 13, 0.78, AppTheme.C("#E6FFFFFF"), center: !immersive);
             _nextText = MakeLine(immersive ? 15 : 0, 0.48, AppTheme.C("#FFFFFFFF"));
             if (immersive)
@@ -156,6 +159,7 @@ public sealed class DesktopLyricsWindow : Window
                 _nextText.MaxLines = 1;
                 stack.Children.Add(_prevText);
                 stack.Children.Add(_currentText);
+                stack.Children.Add(_romaText);
                 stack.Children.Add(_transText);
                 stack.Children.Add(_nextText);
             }
@@ -222,6 +226,7 @@ public sealed class DesktopLyricsWindow : Window
         int idx = _owner.CurrentLyricIndex;
         bool immersive = !string.Equals(_owner.Settings.DesktopLyricsStyle, "Classic", StringComparison.OrdinalIgnoreCase);
         bool showTrans = _owner.Settings.ShowLyricsTranslation;
+        bool showRoma = _owner.Settings.ShowLyricsRomaji;
 
         if (_owner.CurrentTrack == null)
         {
@@ -230,6 +235,7 @@ public sealed class DesktopLyricsWindow : Window
             if (_prevText != null) _prevText.Text = string.Empty;
             if (_nextText != null) _nextText.Text = string.Empty;
             if (_transText != null) _transText.Text = string.Empty;
+            if (_romaText != null) _romaText.Text = string.Empty;
             return;
         }
         if (_titleText != null) _titleText.Text = $"桌面歌词 · {_owner.CurrentTrack.Name}";
@@ -239,6 +245,7 @@ public sealed class DesktopLyricsWindow : Window
             if (_prevText != null) _prevText.Text = string.Empty;
             if (_nextText != null) _nextText.Text = string.Empty;
             if (_transText != null) _transText.Text = string.Empty;
+            if (_romaText != null) _romaText.Text = string.Empty;
             return;
         }
         idx = Math.Clamp(idx, 0, lines.Count - 1);
@@ -246,13 +253,22 @@ public sealed class DesktopLyricsWindow : Window
         _currentText.Text = string.IsNullOrWhiteSpace(cur.Text) ? "♪" : cur.Text;
         if (_prevText != null) _prevText.Text = idx > 0 ? lines[idx - 1].Text : string.Empty;
         if (_nextText != null) _nextText.Text = idx + 1 < lines.Count ? lines[idx + 1].Text : string.Empty;
-        if (_transText != null)
+        string trans = showTrans && cur.HasTranslation ? cur.Translation : string.Empty;
+        if (string.IsNullOrEmpty(trans) && immersive && idx + 1 < lines.Count && showTrans && lines[idx + 1].HasTranslation)
+            trans = lines[idx + 1].Translation;
+        string roma = showRoma && cur.HasRomaji ? cur.Romaji : string.Empty;
+        if (string.IsNullOrEmpty(roma) && immersive && idx + 1 < lines.Count && showRoma && lines[idx + 1].HasRomaji)
+            roma = lines[idx + 1].Romaji;
+        if (immersive)
         {
-            string trans = showTrans && cur.HasTranslation ? cur.Translation : string.Empty;
-            if (string.IsNullOrEmpty(trans) && immersive && idx + 1 < lines.Count && showTrans && lines[idx + 1].HasTranslation)
-                trans = lines[idx + 1].Translation;
-            _transText.Text = trans;
-            _transText.IsVisible = !string.IsNullOrEmpty(trans);
+            if (_romaText != null) { _romaText.Text = roma; _romaText.IsVisible = !string.IsNullOrEmpty(roma); }
+            if (_transText != null) { _transText.Text = trans; _transText.IsVisible = !string.IsNullOrEmpty(trans); }
+        }
+        else
+        {
+            if (_romaText != null) _romaText.IsVisible = false;
+            string combined = string.Join("  ·  ", new[] { roma, trans }.Where(x => !string.IsNullOrEmpty(x)));
+            if (_transText != null) { _transText.Text = combined; _transText.IsVisible = !string.IsNullOrEmpty(combined); }
         }
     }
 }
