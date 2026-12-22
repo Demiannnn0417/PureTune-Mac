@@ -82,6 +82,9 @@ public sealed partial class MainWindow
             case "local":
                 RenderLocalView();
                 break;
+            case "recent":
+                RenderRecentView();
+                break;
             case "search":
                 RenderSearchView();
                 break;
@@ -135,6 +138,9 @@ public sealed partial class MainWindow
                 break;
             case "local":
                 OpenLocalView(pushHistory: true);
+                break;
+            case "recent":
+                OpenRecentView(pushHistory: true);
                 break;
             case "stats":
                 await OpenStatsAsync(pushHistory: true);
@@ -659,10 +665,241 @@ public sealed partial class MainWindow
         }
     }
 
+    private Grid BuildSearchDropdownOverlay()
+    {
+        _searchDropdownPanel = null;
+        _searchDropdown = null;
+        var host = new Grid { IsVisible = false };
+        var dismiss = new Border { Background = Brushes.Transparent };
+        dismiss.PointerPressed += (_, e) => { HideSearchSuggest(); e.Handled = true; };
+        host.Children.Add(dismiss);
+        var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
+        _searchDropdownPanel = panel;
+        var border = new Border
+        {
+            Width = 328, MaxHeight = 368, CornerRadius = new CornerRadius(16), ClipToBounds = true,
+            BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Child = new ScrollViewer
+            {
+                Content = panel, Padding = new Thickness(8), MaxHeight = 366,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            }
+        };
+        border.PointerPressed += (_, e) => e.Handled = true;
+        _searchDropdown = border;
+        host.Children.Add(border);
+        return host;
+    }
+
+    private void AddSearchHistory(string kw)
+    {
+        kw = kw.Trim();
+        if (kw.Length == 0) return;
+        var history = _settings.SearchHistory ??= new List<string>();
+        history.RemoveAll(x => string.Equals(x, kw, StringComparison.OrdinalIgnoreCase));
+        history.Insert(0, kw);
+        if (history.Count > 12) history.RemoveRange(12, history.Count - 12);
+        SaveSettings();
+    }
+
+    private void ClearSearchHistory()
+    {
+        _settings.SearchHistory ??= new List<string>();
+        _settings.SearchHistory.Clear();
+        SaveSettings();
+        RenderSearchDropdown(_searchBox?.Text?.Trim() ?? string.Empty);
+        ShowToast("已清空搜索历史", 1.6);
+    }
+
+    private void ShowSearchDropdown()
+    {
+        if (_searchDropdownHost == null || _searchDropdown == null || _searchWrap == null || _searchDropdownPanel == null) return;
+        var pos = _searchWrap.TranslatePoint(new Point(0, 0), _root);
+        if (pos is not { } p) return;
+        var t = AppTheme.Current;
+        _searchDropdown.Background = Ui.B(DialogSurface(t));
+        _searchDropdown.BorderBrush = Ui.B(t.Border);
+        _searchDropdown.BoxShadow = Ui.Shadow(t.IsDark ? (byte)130 : (byte)48, 30, 12);
+        _searchDropdownHost.Margin = new Thickness(0, p.Y + _searchWrap.Bounds.Height + 8, 0, 0);
+        _searchDropdown.Margin = new Thickness(p.X, 0, 0, 0);
+        _searchDropdownHost.IsVisible = true;
+        RenderSearchDropdown(_searchBox?.Text?.Trim() ?? string.Empty);
+    }
+
+    private void HideSearchSuggest()
+    {
+        _searchSuggestCts?.Cancel();
+        if (_searchDropdownHost != null) _searchDropdownHost.IsVisible = false;
+    }
+
+    private void RenderSearchDropdown(string kw, SearchSuggestResult? suggest = null)
+    {
+        if (_searchDropdownPanel == null) return;
+        var t = AppTheme.Current;
+        var panel = _searchDropdownPanel;
+        panel.Children.Clear();
+        var history = _settings.SearchHistory ??= new List<string>();
+
+        void AddLabel(string text, Action? action = null, string? actionLabel = null)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(8, 6, 6, 2) };
+            row.Children.Add(Ui.Text(text, 11.5, FontWeight.SemiBold, Ui.B(t.TextMuted)));
+            if (action != null && actionLabel != null)
+            {
+                var btn = Ui.Btn(Ui.Text(actionLabel, 11.5, FontWeight.SemiBold, Ui.B(t.Accent)), action, "icon",
+                    bg: Brushes.Transparent, radius: 7, padding: new Thickness(6, 2), width: double.NaN, height: 22);
+                Grid.SetColumn(btn, 1);
+                row.Children.Add(btn);
+            }
+            panel.Children.Add(row);
+        }
+
+        Button AddRow(string icon, string title, string? subtitle, string? trailing, Action click, Control? leadingCover = null)
+        {
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+            if (leadingCover != null)
+            {
+                leadingCover.VerticalAlignment = VerticalAlignment.Center;
+                grid.Children.Add(leadingCover);
+            }
+            else
+            {
+                var ic = Ui.Icon(icon, 16, Ui.B(t.TextMuted));
+                ic.VerticalAlignment = VerticalAlignment.Center;
+                grid.Children.Add(ic);
+            }
+            var textCol = string.IsNullOrEmpty(subtitle)
+                ? (Control)Ui.Text(title, 13, FontWeight.Medium, Ui.B(t.TextPrimary))
+                : Ui.Col(1, Ui.Text(title, 13, FontWeight.Medium, Ui.B(t.TextPrimary)), Ui.Text(subtitle, 11, fg: Ui.B(t.TextMuted)));
+            Grid.SetColumn(textCol, 1);
+            grid.Children.Add(textCol);
+            if (!string.IsNullOrEmpty(trailing))
+            {
+                var tag = Ui.Pill(trailing, t.AccentSoft, t.Accent, 9.5, 19, 6);
+                tag.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(tag, 2);
+                grid.Children.Add(tag);
+            }
+            var btn = Ui.Btn(grid, () => { click(); }, "row", bg: Brushes.Transparent, radius: 10,
+                padding: new Thickness(8, 6), width: 312, height: subtitle == null ? 36 : 46);
+            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            Ui.OnHover(btn, hover => btn.Background = hover ? Ui.B(t.Hover) : Brushes.Transparent);
+            panel.Children.Add(btn);
+            return btn;
+        }
+
+        if (string.IsNullOrEmpty(kw))
+        {
+            AddLabel("搜索历史", history.Count > 0 ? ClearSearchHistory : null, history.Count > 0 ? "清空" : null);
+            if (history.Count == 0)
+            {
+                var empty = Ui.Text("暂无搜索历史，输入歌曲、歌手或专辑开始搜索。", 12, fg: Ui.B(t.TextMuted), wrap: true, maxLines: 2);
+                empty.Margin = new Thickness(8, 6, 8, 8);
+                panel.Children.Add(empty);
+            }
+            else
+            {
+                foreach (var kwItem in history.Take(8))
+                {
+                    var value = kwItem;
+                    AddRow(Icons.History, value, null, null, () => SearchFromDropdown(value));
+                }
+            }
+            var tip = Ui.Text("按 Enter 立即搜索全部歌曲 · 支持 ⌘F 快速聚焦", 11, fg: Ui.B(t.TextMuted));
+            tip.Margin = new Thickness(8, 6, 8, 4);
+            panel.Children.Add(tip);
+            return;
+        }
+
+        AddRow(Icons.Search, $"搜索「{kw}」", "按 Enter 查看全部歌曲结果", "Enter", () => SearchFromDropdown(kw));
+        var matched = history.Where(h => h.Contains(kw, StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
+        if (matched.Count > 0)
+        {
+            AddLabel("历史搜索");
+            foreach (var item in matched)
+            {
+                var value = item;
+                AddRow(Icons.History, value, null, null, () => SearchFromDropdown(value));
+            }
+        }
+        if (suggest != null)
+        {
+            if (suggest.Artists.Count > 0)
+            {
+                AddLabel($"相关艺人 · {suggest.Artists.Count}");
+                foreach (var artist in suggest.Artists.Take(3))
+                {
+                    var a = artist;
+                    var avatar = Ui.Cover(a.AvatarUrl, 30, 15, Icons.Person);
+                    AddRow(Icons.Person, a.Name, "歌手", null, () => SearchFromDropdown(a.Name), avatar);
+                }
+            }
+            if (suggest.Songs.Count > 0)
+            {
+                AddLabel($"歌曲 · {suggest.Songs.Count}");
+                foreach (var song in suggest.Songs.Take(4))
+                {
+                    var tr = song;
+                    var query = string.IsNullOrWhiteSpace(tr.Artists) ? tr.Name : $"{tr.Name} {tr.Artists}";
+                    AddRow(Icons.Note, tr.Name, tr.Artists, null, () => SearchFromDropdown(query));
+                }
+            }
+        }
+    }
+
+    private void SearchFromDropdown(string keyword)
+    {
+        keyword = (keyword ?? string.Empty).Trim();
+        if (keyword.Length == 0) return;
+        HideSearchSuggest();
+        if (_searchBox != null)
+        {
+            _searchBox.Text = keyword;
+            _searchBox.CaretIndex = keyword.Length;
+        }
+        _ = ExecuteSearchAsync(keyword);
+    }
+
+    private async Task TriggerSearchSuggestAsync(string keyword)
+    {
+        keyword = (keyword ?? string.Empty).Trim();
+        if (_searchDropdownHost?.IsVisible != true) return;
+        RenderSearchDropdown(keyword);
+        if (keyword.Length == 0) return;
+        _searchSuggestCts?.Cancel();
+        _searchSuggestCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchSuggestCts = cts;
+        try
+        {
+            await Task.Delay(240, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            SearchSuggestResult? result;
+            if (_activeSource == MusicSource.QQ)
+            {
+                var songs = await _qq.SearchSongsAsync(keyword, 4, cts.Token);
+                result = new SearchSuggestResult { Songs = songs ?? new List<TrackItem>() };
+            }
+            else
+            {
+                result = await _api.GetSearchSuggestAsync(keyword, cts.Token);
+            }
+            if (cts.IsCancellationRequested || _searchDropdownHost?.IsVisible != true) return;
+            if (!string.Equals((_searchBox?.Text ?? string.Empty).Trim(), keyword, StringComparison.Ordinal)) return;
+            RenderSearchDropdown(keyword, result);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { DiagnosticLogger.Warn("SearchSuggest", ex.Message); }
+    }
+
     private async Task ExecuteSearchAsync(string rawKeyword)
     {
         var kw = (rawKeyword ?? string.Empty).Trim();
         if (kw.Length == 0) return;
+        AddSearchHistory(kw);
+        HideSearchSuggest();
         PushHistory();
         _searchKeyword = kw;
         _activeViewKey = "search";
@@ -875,6 +1112,50 @@ public sealed partial class MainWindow
         RenderTrackPageCore(header, _allTracksInView, "云盘里还没有歌曲，先在网易云音乐客户端上传音乐吧");
     }
 
+    private void OpenRecentView(bool pushHistory)
+    {
+        if (pushHistory) PushHistory();
+        _activeViewKey = "recent";
+        _viewTitle = "最近播放";
+        _currentPlaylist = null;
+        _currentAlbum = null;
+        _currentArtist = null;
+        _currentAlbumArtist = null;
+        _searchKeyword = string.Empty;
+        _filterText = string.Empty;
+        var tracks = RecentPlayService.LoadTracks();
+        _allTracksInView = tracks;
+        _currentTracks = tracks.ToList();
+        _viewHeroCover = tracks.FirstOrDefault()?.CoverUrl;
+        _viewSubtitle = tracks.Count > 0
+            ? $"{tracks.Count} 首最近播放 · {Ui.FormatTotalDuration(tracks)}"
+            : "还没有播放记录";
+        _currentQueueName = "最近播放";
+        UpdateTopBar();
+        RenderRecentView();
+        RefreshSidebar();
+    }
+
+    private void RenderRecentView()
+    {
+        var t = AppTheme.Current;
+        var header = BuildTrackHeader("最近播放", "最近播放", _viewSubtitle,
+            "记录最近播放过的歌曲（最多 200 首，同一首歌只保留最新一次）；双击即可再次播放，数据仅保存在本机。",
+            _viewHeroCover,
+            new Control[]
+            {
+                Ui.LabeledButton("播放全部", Icons.Play, () => _ = PlayAllCurrentAsync(), primary: true, height: 38),
+                Ui.LabeledButton("随机播放", Icons.Shuffle, () => _ = PlayShuffleCurrentAsync(), height: 38),
+                Ui.LabeledButton("清空记录", Icons.Trash, () =>
+                {
+                    RecentPlayService.Clear();
+                    ShowToast("已清空最近播放记录", 1.8);
+                    OpenRecentView(pushHistory: false);
+                }, height: 38)
+            }, Icons.History);
+        RenderTrackPageCore(header, _allTracksInView, "还没有播放记录，播放任意歌曲后会自动出现在这里");
+    }
+
     private void RenderLocalView()
     {
         var t = AppTheme.Current;
@@ -895,8 +1176,10 @@ public sealed partial class MainWindow
     {
         var t = AppTheme.Current;
         var header = BuildTrackHeader("搜索", _viewTitle, _viewSubtitle,
-            _searchArtists.Count > 0 ? "相关艺人" : "双击歌曲即可播放，点击右侧红心可以收藏到「我喜欢的音乐」。",
+            "按「歌曲」与「相关艺人」分类展示搜索结果；双击歌曲即可播放，点击右侧红心可以收藏到「我喜欢的音乐」。",
             _viewHeroCover, BuildDefaultHeaderActions(), Icons.Search);
+        var container = new StackPanel { Orientation = Orientation.Vertical };
+        container.Children.Add(header);
         if (_searchArtists.Count > 0)
         {
             var artistWrap = new WrapPanel { Orientation = Orientation.Horizontal, ItemWidth = double.NaN };
@@ -912,18 +1195,15 @@ public sealed partial class MainWindow
                 btn.Tag = "artist";
                 artistWrap.Children.Add(btn);
             }
-            var artistHost = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6, Margin = new Thickness(28, 0, 28, 6) };
-            artistHost.Children.Add(Ui.Text("相关艺人", 13, FontWeight.SemiBold, Ui.B(t.TextSecondary)));
+            var artistHost = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6, Margin = new Thickness(28, 0, 28, 10) };
+            artistHost.Children.Add(Ui.Text($"相关艺人 · {_searchArtists.Count}", 13, FontWeight.SemiBold, Ui.B(t.TextSecondary)));
             artistHost.Children.Add(artistWrap);
-            var container = new StackPanel { Orientation = Orientation.Vertical };
-            container.Children.Add(header);
             container.Children.Add(artistHost);
-            RenderTrackPageCore(container, _allTracksInView, "没有找到匹配的歌曲，换个关键词试试吧");
         }
-        else
-        {
-            RenderTrackPageCore(header, _allTracksInView, "没有找到匹配的歌曲，换个关键词试试吧");
-        }
+        var songsTitle = Ui.Text($"歌曲 · {_allTracksInView.Count} 首", 13, FontWeight.SemiBold, Ui.B(t.TextSecondary));
+        songsTitle.Margin = new Thickness(28, 4, 28, 4);
+        container.Children.Add(songsTitle);
+        RenderTrackPageCore(container, _allTracksInView, "没有找到匹配的歌曲，换个关键词试试吧");
     }
 
     private void OpenArtistSuggestion(ArtistSuggestion a)

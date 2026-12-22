@@ -14,6 +14,8 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using CloudLitePlayer.Models;
 using CloudLitePlayer.Services;
@@ -116,6 +118,11 @@ public sealed partial class MainWindow : Window
     private Grid _queueHost = null!;
     private Grid _dialogHost = null!;
     private Grid _toastHost = null!;
+    private Grid? _searchDropdownHost;
+    private Border? _searchDropdown;
+    private Border? _searchWrap;
+    private StackPanel? _searchDropdownPanel;
+    private CancellationTokenSource? _searchSuggestCts;
     private Ellipse?[] _blobs = new Ellipse?[4];
 
     private AsyncImage? _miniCover;
@@ -154,7 +161,26 @@ public sealed partial class MainWindow : Window
     // Test/diagnostic hooks used by the headless screenshot harness.
     internal void DebugShowSettings(string tab) { OpenSettings(); _settingsTab = tab; RenderSettingsDialog(); }
     internal void DebugSetGlass(string intensity) { _settings.GlassIntensity = intensity; _settings.GlassQualityUserCustomized = true; SaveSettings(); RebuildUi(); }
-    internal void DebugSetTheme(string key, AmbientPalette? palette = null) { _settings.ThemePreset = key; SaveSettings(); AppTheme.Apply(key, palette ?? AppTheme.Palette); RebuildUi(); }
+    internal void DebugSetTheme(string key, AmbientPalette? palette = null) { _settings.ThemeFollowSystem = false; _settings.ThemePreset = key; SaveSettings(); AppTheme.Apply(key, palette ?? AppTheme.Palette); RebuildUi(); }
+    internal void DebugSetFollowSystem(bool follow, string family = "AppleMusic") { _settings.ThemeFollowSystem = follow; _settings.ThemeAutoFamily = AppTheme.NormalizeAutoFamily(family); SaveSettings(); ApplyThemeFromSettings(); }
+    internal string DebugEffectiveThemeKey() => EffectiveThemeKey();
+
+    private bool CurrentSystemIsDark()
+    {
+        try { return (PlatformSettings ?? Application.Current?.PlatformSettings)?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark; }
+        catch { return false; }
+    }
+
+    internal string EffectiveThemeKey() =>
+        _settings.ThemeFollowSystem
+            ? AppTheme.ResolveAutoTheme(_settings.ThemeAutoFamily, CurrentSystemIsDark())
+            : AppTheme.NormalizeKey(_settings.ThemePreset);
+
+    internal void ApplyThemeFromSettings()
+    {
+        AppTheme.Apply(EffectiveThemeKey(), AppTheme.Palette);
+        RebuildUi();
+    }
     internal void DebugInvoke(string method) => GetType().GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)?.Invoke(this, null);
     internal void DebugShowLogin(MusicSource source) => ShowLoginOverlay(source);
     internal void DebugCloseDialog() => CloseDialog();
@@ -198,9 +224,10 @@ public sealed partial class MainWindow : Window
         AppPaths.EnsureDirectories();
         _settings = AppSettingsService.Load();
         _settings.ThemePreset = AppTheme.NormalizeKey(_settings.ThemePreset);
+        _settings.ThemeAutoFamily = AppTheme.NormalizeAutoFamily(_settings.ThemeAutoFamily);
         _isSidebarCollapsed = _settings.IsSidebarCollapsed;
         _activeSource = ResolveInitialSource(_settings);
-        AppTheme.Apply(_settings.ThemePreset);
+        AppTheme.Apply(EffectiveThemeKey());
         _currentActualQuality = GetPreferredQuality(_activeSource);
 
         Title = "PureTune Mac";
@@ -323,6 +350,8 @@ public sealed partial class MainWindow : Window
         _playPauseBtn = null; _modeBtn = null; _lyricsBtn = null; _queueBtn = null; _desktopLyricsBtn = null;
         _timeCurrentText = null; _timeTotalText = null; _progressSlider = null; _volumeSlider = null; _muteBtn = null; _qualityText = null;
         _playerGlass = null; _playerGlassTint = null;
+        _sleepIndicatorTopBtn = null; _sleepIndicatorText = null; _sleepStatusText = null;
+        _searchDropdownHost = null; _searchDropdown = null; _searchDropdownPanel = null; _searchWrap = null;
 
         _root = new Grid
         {
@@ -388,9 +417,11 @@ public sealed partial class MainWindow : Window
         _dialogHost = new Grid { IsVisible = false };
         _toastHost = new Grid { IsHitTestVisible = false };
 
+        _searchDropdownHost = BuildSearchDropdownOverlay();
         _root.Children.Add(BuildAmbientLayer());
         _root.Children.Add(_bodyGrid);
         _root.Children.Add(_playerHost);
+        _root.Children.Add(_searchDropdownHost);
         _root.Children.Add(_immersiveHost);
         _root.Children.Add(_queueHost);
         _root.Children.Add(_dialogHost);
@@ -610,6 +641,7 @@ public sealed partial class MainWindow : Window
         scrollContent.Children.Add(NavRow("roam", Icons.Radio, "私人漫游", collapsed));
         if (_activeSource == MusicSource.Netease)
             scrollContent.Children.Add(NavRow("cloud", Icons.Cloud, "音乐云盘", collapsed));
+        scrollContent.Children.Add(NavRow("recent", Icons.History, "最近播放", collapsed));
         scrollContent.Children.Add(NavRow("local", Icons.FolderMusic, "本地音乐", collapsed));
         scrollContent.Children.Add(NavRow("stats", Icons.Stats, "听歌统计", collapsed));
 
@@ -881,6 +913,7 @@ public sealed partial class MainWindow : Window
             CornerRadius = new CornerRadius(19), Height = 38, Width = 292, Padding = new Thickness(12, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
+        _searchWrap = searchWrap;
         var searchGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var searchIcon = Ui.Icon(Icons.Search, 16, Ui.B(t.TextMuted));
         searchGrid.Children.Add(searchIcon);
@@ -900,7 +933,7 @@ public sealed partial class MainWindow : Window
         };
         Grid.SetColumn(_searchBox, 1);
         searchGrid.Children.Add(_searchBox);
-        var clearBtn = Ui.IconButton(Icons.Close, "清除", () => { _searchBox.Text = string.Empty; }, 24, 13, t.TextMuted, t.Hover, 12);
+        var clearBtn = Ui.IconButton(Icons.Close, "清除", () => { _searchBox.Text = string.Empty; _searchBox.Focus(); }, 24, 13, t.TextMuted, t.Hover, 12);
         clearBtn.IsVisible = !string.IsNullOrEmpty(_searchKeyword);
         Grid.SetColumn(clearBtn, 2);
         searchGrid.Children.Add(clearBtn);
@@ -910,16 +943,34 @@ public sealed partial class MainWindow : Window
 
         _searchBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter) { e.Handled = true; _ = ExecuteSearchAsync(_searchBox.Text ?? string.Empty); }
-            if (e.Key == Key.Escape) { _searchBox.Text = string.Empty; e.Handled = true; }
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                HideSearchSuggest();
+                _ = ExecuteSearchAsync(_searchBox.Text ?? string.Empty);
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                if (_searchDropdownHost?.IsVisible == true) HideSearchSuggest();
+                else _searchBox.Text = string.Empty;
+            }
         };
         _searchBox.TextChanged += (_, _) =>
         {
             var kw = _searchBox.Text ?? string.Empty;
             clearBtn.IsVisible = kw.Length > 0;
-            _ = TriggerSearchSuggestAsync(kw);
+            if (_searchBox.IsFocused)
+            {
+                ShowSearchDropdown();
+                _ = TriggerSearchSuggestAsync(kw);
+            }
         };
-        _searchBox.GotFocus += (_, _) => searchWrap.BorderBrush = Ui.B(t.Accent);
+        _searchBox.GotFocus += (_, _) =>
+        {
+            searchWrap.BorderBrush = Ui.B(t.Accent);
+            ShowSearchDropdown();
+        };
         _searchBox.LostFocus += (_, _) => { searchWrap.BorderBrush = Ui.B(t.Border); HideSearchSuggest(); };
 
         _updateTopBtn = Ui.Btn(Ui.Row(5, Ui.Icon(Icons.Download, 14, Ui.B(t.OnAccent)), Ui.Text("发现新版本", 12, FontWeight.SemiBold, Ui.B(t.OnAccent))),
@@ -927,11 +978,18 @@ public sealed partial class MainWindow : Window
             tip: "发现新版本，点击查看更新详情");
         _updateTopBtn.IsVisible = _updateAvailable;
         _updateTopBtn.Margin = new Thickness(0, 0, 2, 0);
+        _sleepIndicatorText = Ui.Text(string.Empty, 11.5, FontWeight.SemiBold, Ui.B(t.Accent));
+        _sleepIndicatorTopBtn = Ui.Btn(Ui.Row(5, Ui.Icon(Icons.Timer, 13, Ui.B(t.Accent)), _sleepIndicatorText),
+            CancelSleepTimer, "chip", bg: Ui.B(t.AccentSoft), radius: 17, padding: new Thickness(10, 0), height: 34,
+            tip: "定时关闭进行中，点击取消");
+        _sleepIndicatorTopBtn.IsVisible = false;
+        UpdateSleepIndicator();
         var actions = Ui.Row(6,
+            _sleepIndicatorTopBtn,
             _updateTopBtn,
             BuildDesktopLyricsButton(),
             BuildQueueButton(),
-            Ui.IconButton(Icons.Settings, "设置", () => OpenSettings(), 36, 19, t.TextSecondary, t.Hover, 11));
+            Ui.IconButton(Icons.Settings, "设置 (⌘,)", () => OpenSettings(), 36, 19, t.TextSecondary, t.Hover, 11));
         actions.Margin = new Thickness(12, 0, 0, 0);
         Grid.SetColumn(actions, 3);
         grid.Children.Add(actions);

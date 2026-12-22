@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,6 +19,13 @@ public sealed partial class MainWindow
     private DateTime? _sleepTimerEndUtc;
     private int _sleepTimerMinutes;
     private bool _sleepAtTrackEnd;
+    private TextBlock? _sleepStatusText;
+    private Button? _sleepIndicatorTopBtn;
+    private TextBlock? _sleepIndicatorText;
+    private CancellationTokenSource? _sleepFadeCts;
+    private bool _sleepFadeActive;
+    private double _sleepFadeOriginalVolume = -1;
+    private const double SleepFadeLeadSeconds = 8;
 
     public event Action? LikeStateChanged;
 
@@ -151,6 +159,7 @@ public sealed partial class MainWindow
         _currentTrack = track;
         _scrobbleSent = false;
         _lastNowPlayingSecond = -1;
+        try { RecentPlayService.Record(track); } catch { }
         UpdatePlayerBarVisuals();
         PlaybackStateChanged?.Invoke();
         _ = LoadLyricsAsync(track);
@@ -472,6 +481,18 @@ public sealed partial class MainWindow
         SaveLastPlaybackState();
     }
 
+    private void SeekRelative(int seconds)
+    {
+        if (_currentTrack == null) return;
+        var dur = EffectiveDuration();
+        if (dur <= TimeSpan.Zero) return;
+        var target = _player.Position + TimeSpan.FromSeconds(seconds);
+        if (target < TimeSpan.Zero) target = TimeSpan.Zero;
+        if (target > dur) target = dur;
+        _player.Seek(target);
+        ShowToast(seconds > 0 ? $"快进 {seconds} 秒" : $"快退 {-seconds} 秒", 1.1);
+    }
+
     private async Task NextTrackAsync()
     {
         var next = _player.GetNextTrack(manual: true);
@@ -514,18 +535,92 @@ public sealed partial class MainWindow
             if (_sleepAtTrackEnd) UpdateTrayToolTip();
             return;
         }
-        if (end - DateTime.UtcNow > TimeSpan.Zero)
+        var remaining = end - DateTime.UtcNow;
+        if (remaining > TimeSpan.Zero)
         {
+            if (_player.IsPlaying && !_sleepFadeActive && remaining.TotalSeconds <= SleepFadeLeadSeconds)
+                StartSleepFade(remaining);
+            else if (!_player.IsPlaying && _sleepFadeActive)
+                CancelSleepFade(restoreVolume: true);
+            UpdateSleepIndicator();
+            if (_isSettingsOpen && _settingsTab == "playback" && _sleepStatusText != null)
+                _sleepStatusText.Text = SleepTimerStatusText();
             UpdateTrayToolTip();
             return;
         }
+        FinishSleepTimer(expired: true);
+    }
+
+    private void StartSleepFade(TimeSpan remaining)
+    {
+        CancelSleepFade(restoreVolume: true);
+        _sleepFadeActive = true;
+        _sleepFadeOriginalVolume = _player.Volume;
+        var cts = new CancellationTokenSource();
+        _sleepFadeCts = cts;
+        _ = RunSleepFadeAsync(remaining, cts.Token, _sleepFadeOriginalVolume);
+    }
+
+    private async Task RunSleepFadeAsync(TimeSpan remaining, CancellationToken ct, double originalVolume)
+    {
+        var watch = Stopwatch.StartNew();
+        double totalMs = Math.Max(300, remaining.TotalMilliseconds);
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                double t = Math.Clamp(watch.Elapsed.TotalMilliseconds / totalMs, 0, 1);
+                double eased = t * t * (3 - 2 * t);
+                double vol = Math.Max(0, originalVolume * (1 - eased));
+                _player.Volume = vol;
+                if (_volumeSlider != null)
+                {
+                    _syncingVolume = true;
+                    _volumeSlider.Value = vol;
+                    _syncingVolume = false;
+                }
+                if (t >= 1) break;
+                await Task.Delay(100, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void RestoreSleepFadeVolume(double volume)
+    {
+        _player.Volume = volume;
+        if (_volumeSlider != null)
+        {
+            _syncingVolume = true;
+            _volumeSlider.Value = volume;
+            _syncingVolume = false;
+        }
+    }
+
+    private void CancelSleepFade(bool restoreVolume)
+    {
+        _sleepFadeCts?.Cancel();
+        _sleepFadeCts?.Dispose();
+        _sleepFadeCts = null;
+        bool wasActive = _sleepFadeActive;
+        _sleepFadeActive = false;
+        if (restoreVolume && wasActive && _sleepFadeOriginalVolume >= 0)
+            RestoreSleepFadeVolume(_sleepFadeOriginalVolume);
+        _sleepFadeOriginalVolume = -1;
+    }
+
+    private void FinishSleepTimer(bool expired)
+    {
+        double restoreVolume = _sleepFadeActive ? _sleepFadeOriginalVolume : -1;
+        CancelSleepFade(restoreVolume: false);
         _sleepTimerEndUtc = null;
         _sleepTimerMinutes = 0;
         _sleepAtTrackEnd = false;
         _player.SetStopAfterCurrent(false);
+        UpdateSleepIndicator();
         UpdateTrayToolTip();
         bool paused = false;
-        if (_player.IsPlaying)
+        if (expired && _player.IsPlaying)
         {
             _player.TogglePlayPause();
             UpdatePlayButton();
@@ -534,8 +629,10 @@ public sealed partial class MainWindow
             UpdateImmersivePlayState();
             paused = true;
         }
-        ShowToast(paused ? "定时关闭：已暂停播放" : "定时关闭时间已到", 2.6);
-        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+        if (restoreVolume >= 0) RestoreSleepFadeVolume(restoreVolume);
+        if (expired) ShowToast(paused ? "定时关闭：已暂停播放" : "定时关闭时间已到", 2.6);
+        if (_isSettingsOpen && _settingsTab == "playback" && _sleepStatusText != null)
+            _sleepStatusText.Text = SleepTimerStatusText();
     }
 
     private static string FormatSleepMinutes(int minutes) =>
@@ -545,38 +642,47 @@ public sealed partial class MainWindow
     {
         if (minutes <= 0) return;
         EnsureSleepTimer();
+        CancelSleepFade(restoreVolume: true);
         _sleepAtTrackEnd = false;
         _player.SetStopAfterCurrent(false);
         _sleepTimerMinutes = minutes;
         _sleepTimerEndUtc = DateTime.UtcNow.AddMinutes(minutes);
+        UpdateSleepIndicator();
         UpdateTrayToolTip();
         ShowToast($"定时关闭：将在 {FormatSleepMinutes(minutes)}后暂停播放", 2.2);
-        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+        if (_isSettingsOpen && _settingsTab == "playback" && _sleepStatusText != null)
+            _sleepStatusText.Text = SleepTimerStatusText();
     }
 
     internal void SetSleepAtTrackEnd()
     {
         EnsureSleepTimer();
         if (_currentTrack == null) { ShowToast("还没有播放歌曲"); return; }
+        CancelSleepFade(restoreVolume: true);
         _sleepTimerEndUtc = null;
         _sleepTimerMinutes = 0;
         _sleepAtTrackEnd = true;
         _player.SetStopAfterCurrent(true);
+        UpdateSleepIndicator();
         UpdateTrayToolTip();
         ShowToast("定时关闭：当前歌曲播放结束后将暂停", 2.4);
-        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+        if (_isSettingsOpen && _settingsTab == "playback" && _sleepStatusText != null)
+            _sleepStatusText.Text = SleepTimerStatusText();
     }
 
     internal void CancelSleepTimer()
     {
         bool had = _sleepTimerEndUtc != null || _sleepAtTrackEnd;
+        CancelSleepFade(restoreVolume: true);
         _sleepTimerEndUtc = null;
         _sleepTimerMinutes = 0;
         _sleepAtTrackEnd = false;
         _player.SetStopAfterCurrent(false);
+        UpdateSleepIndicator();
         UpdateTrayToolTip();
         if (had) ShowToast("已取消定时关闭", 1.8);
-        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+        if (_isSettingsOpen && _settingsTab == "playback" && _sleepStatusText != null)
+            _sleepStatusText.Text = SleepTimerStatusText();
     }
 
     private void OnSleepAtTrackEndReached()
@@ -585,9 +691,11 @@ public sealed partial class MainWindow
         _sleepAtTrackEnd = false;
         _sleepTimerEndUtc = null;
         _sleepTimerMinutes = 0;
+        UpdateSleepIndicator();
         UpdateTrayToolTip();
         ShowToast("定时关闭：当前歌曲已播放完毕，已暂停播放", 2.8);
-        if (_isSettingsOpen && _settingsTab == "playback") RenderSettingsDialog();
+        if (_isSettingsOpen && _settingsTab == "playback" && _sleepStatusText != null)
+            _sleepStatusText.Text = SleepTimerStatusText();
     }
 
     internal string SleepTimerStatusText()
@@ -597,9 +705,33 @@ public sealed partial class MainWindow
             var remain = end - DateTime.UtcNow;
             if (remain < TimeSpan.Zero) remain = TimeSpan.Zero;
             int totalSec = (int)Math.Ceiling(remain.TotalSeconds);
-            return $"当前：剩余 {totalSec / 60:00}:{totalSec % 60:00} 后暂停播放";
+            return $"当前：剩余 {totalSec / 60:00}:{totalSec % 60:00} 后暂停播放" + (_sleepFadeActive ? "（音量渐弱中）" : string.Empty);
         }
         return _sleepAtTrackEnd ? "当前：播放完当前歌曲后暂停" : "当前：未开启定时关闭";
+    }
+
+    private void UpdateSleepIndicator()
+    {
+        if (_sleepIndicatorTopBtn == null || _sleepIndicatorText == null) return;
+        if (_sleepTimerEndUtc is { } end)
+        {
+            var remain = end - DateTime.UtcNow;
+            if (remain < TimeSpan.Zero) remain = TimeSpan.Zero;
+            int totalSec = (int)Math.Ceiling(remain.TotalSeconds);
+            _sleepIndicatorTopBtn.IsVisible = true;
+            _sleepIndicatorText.Text = $"{totalSec / 60:00}:{totalSec % 60:00}";
+            ToolTip.SetTip(_sleepIndicatorTopBtn, "定时关闭进行中，点击取消");
+        }
+        else if (_sleepAtTrackEnd)
+        {
+            _sleepIndicatorTopBtn.IsVisible = true;
+            _sleepIndicatorText.Text = "播完暂停";
+            ToolTip.SetTip(_sleepIndicatorTopBtn, "当前歌曲播放结束后暂停，点击取消");
+        }
+        else
+        {
+            _sleepIndicatorTopBtn.IsVisible = false;
+        }
     }
 
     private void ShowQualityMenu()
@@ -940,6 +1072,7 @@ public sealed partial class MainWindow
             e.Handled = true;
             return;
         }
+        bool command = e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control;
         if (e.Key == Key.Space)
         {
             _ = TogglePlayPauseAsync();
@@ -955,24 +1088,58 @@ public sealed partial class MainWindow
             _ = NextTrackAsync();
             e.Handled = true;
         }
-        else if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None)
+        else if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Shift)
+        {
+            SeekRelative(-5);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Right && e.KeyModifiers == KeyModifiers.Shift)
+        {
+            SeekRelative(5);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Up && (e.KeyModifiers == KeyModifiers.None || command))
         {
             AdjustVolume(0.05);
             e.Handled = true;
         }
-        else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None)
+        else if (e.Key == Key.Down && (e.KeyModifiers == KeyModifiers.None || command))
         {
             AdjustVolume(-0.05);
             e.Handled = true;
         }
-        else if (e.Key == Key.F && (e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control))
+        else if (e.Key == Key.F && command)
         {
             _searchBox?.Focus();
+            _searchBox?.SelectAll();
             e.Handled = true;
         }
-        else if (e.Key == Key.L && (e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control))
+        else if (e.Key == Key.L && command)
         {
             if (!_isLyricsOpen) OpenLyricsView();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.OemComma && command)
+        {
+            if (!_dialogHost.IsVisible) OpenSettings();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.D1 && command)
+        {
+            HideSearchSuggest();
+            _ = NavigateNavAsync("discover");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.D2 && command)
+        {
+            HideSearchSuggest();
+            _ = NavigateNavAsync("recent");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.D3 && command)
+        {
+            HideSearchSuggest();
+            _ = NavigateNavAsync("local");
             e.Handled = true;
         }
         else if (e.Key == Key.OemOpenBrackets && e.KeyModifiers == KeyModifiers.None)

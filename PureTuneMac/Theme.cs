@@ -120,6 +120,16 @@ public static class AppTheme
         _ => "AppleMusic"
     };
 
+    public static string ResolveAutoTheme(string? family, bool systemDark)
+    {
+        bool spotify = string.Equals(family, "Spotify", StringComparison.OrdinalIgnoreCase);
+        if (spotify) return systemDark ? "Spotify" : "SpotifyLight";
+        return systemDark ? "AppleMusicDark" : "AppleMusic";
+    }
+
+    public static string NormalizeAutoFamily(string? family) =>
+        string.Equals(family, "Spotify", StringComparison.OrdinalIgnoreCase) ? "Spotify" : "AppleMusic";
+
     public static ThemePalette Preview(string key) => NormalizeKey(key) switch
     {
         "AppleMusicDark" => AppleMusicDark,

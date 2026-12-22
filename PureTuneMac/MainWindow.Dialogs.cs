@@ -567,6 +567,7 @@ public sealed partial class MainWindow
     // =====================================================================
     private void OpenSettings(string tab = "appearance")
     {
+        HideSearchSuggest();
         _isSettingsOpen = true;
         _isAccountDialogOpen = false;
         _isCreatePlaylistOpen = false;
@@ -701,6 +702,33 @@ public sealed partial class MainWindow
         var t = AppTheme.Current;
         var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
         stack.Children.Add(Ui.Muted("以 Apple Music 的纯白 / 深空层次与 Spotify 的黑绿声场为参考重新调校配色；支持浅色与深色外观并即时切换。", 12.5, wrap: true, maxLines: 2));
+        stack.Children.Add(SettingsSection("外观模式"));
+        stack.Children.Add(Ui.SettingRow("跟随系统深浅色",
+            $"当前 macOS 外观：{(CurrentSystemIsDark() ? "深色" : "浅色")}。开启后自动在配对浅色 / 深色主题之间切换。",
+            Ui.ToggleSwitch(_settings.ThemeFollowSystem, v =>
+            {
+                _settings.ThemeFollowSystem = v;
+                SaveSettings();
+                ApplyThemeFromSettings();
+            })));
+        if (_settings.ThemeFollowSystem)
+        {
+            string family = AppTheme.NormalizeAutoFamily(_settings.ThemeAutoFamily);
+            stack.Children.Add(Ui.SettingRow("自动主题风格", "选择跟随系统时使用的主题家族：Apple Music 或 Spotify。",
+                Ui.Row(8,
+                    ChoiceChip("Apple Music", family == "AppleMusic", () =>
+                    {
+                        _settings.ThemeAutoFamily = "AppleMusic";
+                        SaveSettings();
+                        ApplyThemeFromSettings();
+                    }),
+                    ChoiceChip("Spotify", family == "Spotify", () =>
+                    {
+                        _settings.ThemeAutoFamily = "Spotify";
+                        SaveSettings();
+                        ApplyThemeFromSettings();
+                    }))));
+        }
         stack.Children.Add(SettingsSection("主题配色"));
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 12, RowSpacing = 12 };
@@ -709,8 +737,10 @@ public sealed partial class MainWindow
             string key = AppTheme.Order[i];
             ThemePalette p = AppTheme.Preview(key);
             string normalizedPreset = AppTheme.NormalizeKey(_settings.ThemePreset);
-            bool active = string.Equals(normalizedPreset, key, StringComparison.OrdinalIgnoreCase) ||
-                          (key == "Dynamic" && AppTheme.Current.Key == "Dynamic");
+            bool active = _settings.ThemeFollowSystem
+                ? string.Equals(AppTheme.Current.Key, p.Key, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(normalizedPreset, key, StringComparison.OrdinalIgnoreCase) ||
+                  (key == "Dynamic" && AppTheme.Current.Key == "Dynamic");
             var preview = new Border
             {
                 Height = 66, CornerRadius = new CornerRadius(12),
@@ -739,10 +769,10 @@ public sealed partial class MainWindow
             };
             holder.PointerPressed += (_, _) =>
             {
+                _settings.ThemeFollowSystem = false;
                 _settings.ThemePreset = key;
                 SaveSettings();
-                AppTheme.Apply(key, AppTheme.Palette);
-                RebuildUi();
+                ApplyThemeFromSettings();
             };
             Grid.SetColumn(holder, i % 3);
             Grid.SetRow(holder, i / 3);
@@ -898,16 +928,39 @@ public sealed partial class MainWindow
         stack.Children.Add(_exclusiveStatusText);
 
         stack.Children.Add(SettingsSection("定时关闭"));
-        stack.Children.Add(Ui.Muted(SleepTimerStatusText(), 12, wrap: true, maxLines: 2));
+        _sleepStatusText = Ui.Muted(SleepTimerStatusText(), 12, wrap: true, maxLines: 2);
+        stack.Children.Add(_sleepStatusText);
         var sleepChips = new List<Control>();
         sleepChips.Add(ChoiceChip("关闭", _sleepTimerEndUtc == null && !_sleepAtTrackEnd, () => CancelSleepTimer()));
-        foreach (int mins in new[] { 15, 30, 60 })
+        foreach (int mins in new[] { 15, 30, 45, 60, 90 })
         {
             int m = mins;
             sleepChips.Add(ChoiceChip($"{mins} 分钟", _sleepTimerEndUtc != null && _sleepTimerMinutes == mins, () => StartSleepTimer(m)));
         }
         sleepChips.Add(ChoiceChip("播完当前歌曲", _sleepAtTrackEnd, SetSleepAtTrackEnd));
         stack.Children.Add(ChipsWrap(sleepChips.ToArray()));
+        var customMinutesBox = new TextBox
+        {
+            Width = 76, Watermark = "分钟", FontSize = 12.5, MinHeight = 28, Padding = new Thickness(10, 5),
+            Background = Ui.B(t.InputBg), Foreground = Ui.B(t.TextPrimary),
+            BorderBrush = Ui.B(t.Border), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
+            Text = _sleepTimerMinutes > 0 ? _sleepTimerMinutes.ToString() : string.Empty
+        };
+        Button StartCustomSleep()
+        {
+            var btn = Ui.Btn(Ui.Text("开始", 12, FontWeight.SemiBold, Ui.B(t.TextPrimary)),
+                () =>
+                {
+                    if (int.TryParse((customMinutesBox.Text ?? string.Empty).Trim(), out int mins) && mins is >= 1 and <= 720)
+                        StartSleepTimer(mins);
+                    else
+                        ShowToast("请输入 1–720 之间的分钟数", 1.8);
+                }, "chip", bg: Ui.B(t.Surface), radius: 9, padding: new Thickness(12, 0), height: 28);
+            btn.BorderBrush = Ui.B(t.Border);
+            btn.BorderThickness = new Thickness(1);
+            return btn;
+        }
+        stack.Children.Add(Ui.SettingRow("自定义时长", "输入 1–720 分钟后点击开始；到点前 8 秒音量会平滑渐弱，再暂停播放。", Ui.Row(8, customMinutesBox, StartCustomSleep())));
 
         stack.Children.Add(SettingsSection("启动与后台"));
         stack.Children.Add(Ui.SettingRow("登录时自动启动 PureTune Mac", "在 macOS 用户级 LaunchAgents 中注册 PureTune Mac，下次登录自动运行。", Ui.ToggleSwitch(AppSettingsService.IsLaunchAtStartupEnabled(), v =>
@@ -1234,12 +1287,4 @@ public sealed partial class MainWindow
         catch { }
     }
 
-    // Search suggestions are intentionally lightweight in this macOS port; the full search runs on Enter.
-    private Task TriggerSearchSuggestAsync(string keyword)
-    {
-        HideSearchSuggest();
-        return Task.CompletedTask;
-    }
-
-    private void HideSearchSuggest() { }
 }

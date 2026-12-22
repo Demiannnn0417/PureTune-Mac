@@ -12,7 +12,7 @@ dotnet run --project tests/CoreChecks/CoreChecks.csproj -c Release
 ```
 
 - **ProtocolChecks**：链接 `PureTune.Core`，使用内存 HTTP 处理器及注入的 DNS、连接工厂，覆盖七档网易云音质、EAPI 加密载荷和 PC 身份、经典接口实际发送的码率顺序、服务端降档、试听与限流、5xx 有限回退、超时与主动取消、二维码候选会话隔离及登录票据、资料刷新与会话轮换、歌单创建/编辑协议、QQ 直链每次重新申请 vkey，以及音频域名、地址、连接与逐跳重定向校验。检查不访问真实音乐服务或账号。
-- **CoreChecks**（34 项）：覆盖 macOS 数据目录、设置与队列 JSON 持久化、LRC / YRC 解析、本地曲库导入/移除/同名歌词、应用内更新服务（版本解析、按芯片选择 DMG、Release API / HTML 回退、加速镜像回退、`.sha256` 伴随校验、下载与摘要校验）、BASS + CoreAudio 本地 WAV 播放（初始化、播放进度、暂停/恢复、队列身份）以及 **CoreAudio Hog Mode 独占输出**（获取独占、独占期间播放继续推进、释放后恢复）。需要可用的 CoreAudio 输出设备。
+- **CoreChecks**（41 项）：覆盖 macOS 数据目录、设置与队列 JSON 持久化（含窗口尺寸位置、歌词偏移、跟随系统主题、搜索历史）、最近播放去重/时间戳/清空、LRC / YRC 解析、本地曲库导入/移除/同名歌词、应用内更新服务（版本解析、按芯片选择 DMG、Release API / HTML 回退、加速镜像回退、`.sha256` 伴随校验、下载与摘要校验）、BASS + CoreAudio 本地 WAV 播放（初始化、播放进度、暂停/恢复、队列身份、队列追加/清空待播、播完当前歌曲停止）以及 **CoreAudio Hog Mode 独占输出**（获取独占、独占期间播放继续推进、释放后恢复）。需要可用的 CoreAudio 输出设备；测试期间请避免主应用同时播放音频以免独占设备冲突。
 
 可选的界面工具：
 
@@ -28,6 +28,11 @@ PURETUNE_HEADLESS=1 dotnet run --project tests/ScreenshotHarness/ScreenshotHarne
 
 # 深色与流光沉浸主题
 PURETUNE_HEADLESS=1 dotnet run --project tests/ScreenshotHarness/ScreenshotHarness.csproj -c Debug -- /tmp/puretune-shots dark
+
+# 其余无头验证模式：verify（封面点击/歌词动画）、toggles（翻译/音译开关）、themes（六套主题）、
+# improvements（窗口记忆/歌词偏移/自动隐藏控件）、mainstream（队列/睡眠定时/桌面歌词音译）、
+# audit（最近播放/搜索下拉/快捷键/跟随系统主题/睡眠倒计时）
+PURETUNE_HEADLESS=1 dotnet run --project tests/ScreenshotHarness/ScreenshotHarness.csproj -c Debug -- /tmp/puretune-shots audit
 ```
 `ScreenshotHarness` 会访问真实网易云公开接口（不登录账号），并依赖系统图形/字体环境进行无头 Skia 渲染；结果与日志写入所传输出目录以及 `/tmp/harness-debug.log`。
 

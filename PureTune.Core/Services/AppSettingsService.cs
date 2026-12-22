@@ -6,13 +6,17 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.6.0";
+    public const string CurrentAppVersion = "1.7.0";
 
     public string LastSeenVersion { get; set; } = string.Empty;
     // AppleMusic (默认 Apple Music 浅色), AppleMusicDark, Spotify, SpotifyLight, Dynamic, WarmSand
     public string ThemePreset { get; set; } = "AppleMusic";
-    // "CinematicCover"（流光氛围）或 "DominantBlur"（主色纯晕）
-    public string LyricsBackgroundStyle { get; set; } = "CinematicCover";
+    // 跟随 macOS 系统深浅色：true 时按系统外观自动切换配对主题
+    public bool ThemeFollowSystem { get; set; } = false;
+    // 自动主题风格："AppleMusic"（浅色 Apple Music / 深色 Apple Music）或 "Spotify"（SpotifyLight / Spotify）
+    public string ThemeAutoFamily { get; set; } = "AppleMusic";
+    // 搜索历史（最近搜索关键词，最多保留 12 条）
+    public List<string> SearchHistory { get; set; } = new();
     // 全局液态毛玻璃画质档位："Off"（关 - 极速） / "Standard"（标准 - 默认） / "High"（强 - 实时液态折射）
     public string GlassIntensity { get; set; } = "Standard";
     public bool GlassQualityUserCustomized { get; set; } = false;
@@ -22,18 +26,13 @@ public class AppSettings
     public bool CoverAmbientOnHome { get; set; } = true;
     public bool EnableAmbientMotion { get; set; } = true;
     public bool IsSidebarCollapsed { get; set; } = false;
-    public bool EnableCoverRhythm { get; set; } = true;
     public bool EnableLyricsVisualizer { get; set; } = true;
-    public bool EnableLyricBlur { get; set; } = true;
     public bool EnableWordByWordLyrics { get; set; } = true;
     public bool AutoHideImmersiveControls { get; set; } = true;
     public bool AutoHideOnLyricsPage { get; set; } = true;
     public bool AutoHideOnCoverFocusPage { get; set; } = true;
     // 临时音频缓冲目录（留空则使用系统默认 %TEMP%\CloudLitePlayer；仅作临时缓冲，退出自动清理）
     public string CustomTempCacheDir { get; set; } = string.Empty;
-    public bool UltraLowMemoryMode { get; set; } = false;
-    // 0 = 垂直同步（自动匹配显示器原生刷新率），或固定档位 30 / 60 / 120
-    public int TargetFps { get; set; } = 0;
     public int PauseFadeMs { get; set; } = 650;
     public bool EnableGlobalHotkeys { get; set; } = false;
     public string HotkeyPlayPause { get; set; } = "Cmd+Shift+Space";
@@ -70,7 +69,6 @@ public class AppSettings
     public double DesktopLyricsImmersiveFontSize { get; set; } = 22.0;
     public double DesktopLyricsOpacity { get; set; } = 0.92;
     public double DesktopLyricsWidth { get; set; } = 740.0;
-    public double DesktopLyricsHeight { get; set; } = 152.0;
     public double DesktopLyricsImmersiveWidth { get; set; } = 460.0;
     public double DesktopLyricsImmersiveHeight { get; set; } = 360.0;
     public double? DesktopLyricsLeft { get; set; }

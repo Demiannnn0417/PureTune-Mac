@@ -12,6 +12,7 @@ public sealed partial class MainWindow
 {
     private void ToggleQueue()
     {
+        HideSearchSuggest();
         _isQueueOpen = !_isQueueOpen;
         _queueHost.IsVisible = _isQueueOpen;
         if (_isQueueOpen) RenderQueue();

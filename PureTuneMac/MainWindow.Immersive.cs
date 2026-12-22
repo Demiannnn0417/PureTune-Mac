@@ -75,6 +75,7 @@ public sealed partial class MainWindow
     private void OpenLyricsView()
     {
         if (_isLyricsOpen) return;
+        HideSearchSuggest();
         _isLyricsOpen = true;
         _isCoverFocus = false;
         _animateImmersiveOpen = true;

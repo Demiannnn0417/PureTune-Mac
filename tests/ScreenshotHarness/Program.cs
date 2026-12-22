@@ -52,6 +52,7 @@ public static class Program
                     else if (mode == "themes") await RunThemes(window, outDir);
                     else if (mode == "improvements") await RunImprovements(window, outDir);
                     else if (mode == "mainstream") await RunMainstream(window, outDir);
+                    else if (mode == "audit") await RunAudit(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -462,6 +463,102 @@ public static class Program
         Capture(dl, outDir, "desktop-lyrics-classic-romaji");
         settings.DesktopLyricsStyle = "Immersive";
         Call(dl, "ApplyStyleFromSettings");
+    }
+
+    static async Task RunAudit(MainWindow window, string outDir)
+    {
+        await Task.Delay(700);
+        var settings = Field<AppSettings>(window, "_settings");
+        // --- system auto theme mapping ---
+        Log($"auto theme: Apple light={AppTheme.ResolveAutoTheme("AppleMusic", false)} dark={AppTheme.ResolveAutoTheme("AppleMusic", true)} | Spotify light={AppTheme.ResolveAutoTheme("Spotify", false)} dark={AppTheme.ResolveAutoTheme("Spotify", true)}");
+        window.DebugSetFollowSystem(true, "Spotify");
+        await Task.Delay(300);
+        Log($"follow system: key={window.DebugEffectiveThemeKey()} current={AppTheme.Current.Key} family={settings.ThemeAutoFamily}");
+        Capture(window, outDir, "audit-follow-system");
+        window.DebugShowSettings("appearance");
+        await Task.Delay(300);
+        Capture(window, outDir, "audit-appearance-follow");
+        window.DebugCloseDialog();
+        window.DebugSetTheme("AppleMusic");
+        await Task.Delay(300);
+        // --- recent plays ---
+        RecentPlayService.Clear();
+        RecentPlayService.Record(new TrackItem { Id = 201, Source = MusicSource.Netease, Name = "晴天", Artists = "周杰伦", Album = "叶惠美", DurationMs = 269000, CoverUrl = "" }, DateTime.UtcNow.AddMinutes(-30));
+        RecentPlayService.Record(new TrackItem { Id = 202, Source = MusicSource.Netease, Name = "故事的小黄花", Artists = "周杰伦", Album = "叶惠美", DurationMs = 240000, CoverUrl = "" }, DateTime.UtcNow.AddMinutes(-10));
+        RecentPlayService.Record(new TrackItem { Id = 201, Source = MusicSource.Netease, Name = "晴天", Artists = "周杰伦", Album = "叶惠美", DurationMs = 269000, CoverUrl = "" }, DateTime.UtcNow);
+        Call(window, "OpenRecentView", false);
+        await Task.Delay(350);
+        var recentTracks = Field<List<TrackItem>>(window, "_allTracksInView");
+        Log($"recent view: count={recentTracks.Count} first={recentTracks.FirstOrDefault()?.Name} active={Field<string>(window, "_activeViewKey")}");
+        Capture(window, outDir, "audit-recent");
+        RecentPlayService.Clear();
+        Call(window, "OpenRecentView", false);
+        await Task.Delay(200);
+        Log($"recent cleared: count={Field<List<TrackItem>>(window, "_allTracksInView").Count}");
+        // --- search history dropdown & categorized suggestions ---
+        Call(window, "AddSearchHistory", "周杰伦");
+        Call(window, "AddSearchHistory", "晴天");
+        Call(window, "AddSearchHistory", "Taylor Swift");
+        Field<TextBox>(window, "_searchBox").Focus();
+        await Task.Delay(250);
+        Call(window, "ShowSearchDropdown");
+        Call(window, "RenderSearchDropdown", "", null);
+        await Task.Delay(250);
+        Capture(window, outDir, "audit-search-history");
+        var suggest = new SearchSuggestResult
+        {
+            Keywords = { "周杰伦", "晴天" },
+            Artists = { new ArtistSuggestion { Id = 6452, Name = "周杰伦", AvatarUrl = "" } },
+            Songs = { new TrackItem { Id = 301, Source = MusicSource.Netease, Name = "晴天", Artists = "周杰伦", DurationMs = 269000 } }
+        };
+        Call(window, "RenderSearchDropdown", "周杰", suggest);
+        await Task.Delay(250);
+        Capture(window, outDir, "audit-search-suggest");
+        Call(window, "HideSearchSuggest");
+        Field<TextBox>(window, "_searchBox").Text = string.Empty;
+        window.FocusManager?.ClearFocus();
+        Log($"search history count={settings.SearchHistory.Count} items={string.Join(",", settings.SearchHistory)}");
+        // --- shortcuts via real key events ---
+        await (Task)Call(window, "NavigateNavAsync", "discover")!;
+        await Task.Delay(180);
+        window.KeyPressQwerty(PhysicalKey.Digit2, RawInputModifiers.Meta);
+        await Task.Delay(250);
+        Log($"shortcut Cmd+2 view={Field<string>(window, "_activeViewKey")}");
+        window.KeyPressQwerty(PhysicalKey.Digit3, RawInputModifiers.Meta);
+        await Task.Delay(250);
+        Log($"shortcut Cmd+3 view={Field<string>(window, "_activeViewKey")}");
+        window.KeyPressQwerty(PhysicalKey.Digit1, RawInputModifiers.Meta);
+        await Task.Delay(250);
+        Log($"shortcut Cmd+1 view={Field<string>(window, "_activeViewKey")}");
+        window.KeyPressQwerty(PhysicalKey.Comma, RawInputModifiers.Meta);
+        await Task.Delay(250);
+        Log($"shortcut Cmd+, settingsOpen={Field<bool>(window, "_isSettingsOpen")}");
+        window.DebugCloseDialog();
+        await Task.Delay(150);
+        window.DebugLoadFakeTrack(false);
+        window.FocusManager?.ClearFocus();
+        Field<AudioPlayerService>(window, "_player").Seek(TimeSpan.FromSeconds(5));
+        Log($"focus before shift: {window.FocusManager?.GetFocusedElement()?.GetType().Name ?? "null"}");
+        window.KeyPress(Key.Right, RawInputModifiers.Shift, PhysicalKey.ArrowRight, null);
+        await Task.Delay(150);
+        Log($"shortcut Shift+Right toast={ToastText(window)} currentTrack={Field<TrackItem?>(window, "_currentTrack")?.Name}");
+        Call(window, "SeekRelative", 5);
+        await Task.Delay(100);
+        Log($"direct SeekRelative toast={ToastText(window)}");
+        // --- sleep timer indicator + custom settings page ---
+        Call(window, "StartSleepTimer", 45);
+        await Task.Delay(200);
+        var ind = Field<Button?>(window, "_sleepIndicatorTopBtn");
+        var indText = Field<TextBlock?>(window, "_sleepIndicatorText");
+        Log($"sleep indicator: visible={ind?.IsVisible} text='{indText?.Text}' status='{Call(window, "SleepTimerStatusText")}'");
+        Capture(window, outDir, "audit-sleep-indicator");
+        window.DebugShowSettings("playback");
+        await Task.Delay(300);
+        Capture(window, outDir, "audit-playback-settings");
+        window.DebugCloseDialog();
+        Call(window, "CancelSleepTimer");
+        await Task.Delay(150);
+        Log($"sleep cancelled: indicatorVisible={ind?.IsVisible} status='{Call(window, "SleepTimerStatusText")}'");
     }
 
     static async Task RunResize(MainWindow window, string outDir)

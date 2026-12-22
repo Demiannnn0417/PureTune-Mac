@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using CloudLitePlayer.Models;
 using CloudLitePlayer.Services;
@@ -18,6 +19,7 @@ public sealed partial class MainWindow
         if (_macInitialized) return;
         _macInitialized = true;
         RestoreAndClampWindowBounds();
+        try { if (PlatformSettings is { } platformSettings) platformSettings.ColorValuesChanged += OnPlatformColorValuesChanged; } catch { }
         if (Environment.GetEnvironmentVariable("PURETUNE_HEADLESS") == "1") return;
         try
         {
@@ -78,6 +80,11 @@ public sealed partial class MainWindow
             menu.Add(Item("下一首", () => _ = NextTrackAsync()));
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(Item("显示 / 隐藏桌面歌词", ToggleDesktopLyrics));
+            menu.Add(new NativeMenuItemSeparator());
+            menu.Add(Item("定时关闭 30 分钟", () => StartSleepTimer(30)));
+            menu.Add(Item("播完当前歌曲后暂停", SetSleepAtTrackEnd));
+            menu.Add(Item("取消定时关闭", CancelSleepTimer));
+            menu.Add(new NativeMenuItemSeparator());
             menu.Add(Item("歌词页", () => { RestoreFromTray(); if (!_isLyricsOpen) OpenLyricsView(); }));
             menu.Add(Item("设置…", () => { RestoreFromTray(); OpenSettings(); }));
             menu.Add(new NativeMenuItemSeparator());
@@ -243,8 +250,23 @@ public sealed partial class MainWindow
         UpdateNowPlaying();
     }
 
+    private void OnPlatformColorValuesChanged(object? sender, PlatformColorValues e)
+    {
+        if (!_settings.ThemeFollowSystem) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_settings.ThemeFollowSystem) return;
+            string target = AppTheme.ResolveAutoTheme(_settings.ThemeAutoFamily, e.ThemeVariant == PlatformThemeVariant.Dark);
+            if (string.Equals(AppTheme.Current.Key, target, StringComparison.OrdinalIgnoreCase)) return;
+            AppTheme.Apply(target, AppTheme.Palette);
+            RebuildUi();
+            if (_isSettingsOpen && _settingsTab == "appearance") RenderSettingsDialog();
+        });
+    }
+
     private void DisposeMac()
     {
+        try { if (PlatformSettings is { } platformSettings) platformSettings.ColorValuesChanged -= OnPlatformColorValuesChanged; } catch { }
         MacNative.MediaCommand -= OnMacMediaCommand;
         MacNative.HotkeyAction -= OnMacGlobalHotkey;
         MacNative.DockMenuAction -= OnMacDockMenuAction;

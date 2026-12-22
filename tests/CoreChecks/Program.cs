@@ -59,6 +59,7 @@ internal static class Program
             Check(AppPaths.DataDirectory == dataDir, "data directory honours PURETUNE_DATA_DIR");
             Check(AppPaths.LogsDirectory.StartsWith(dataDir), "logs live under the app data directory");
             SettingsChecks();
+            RecentPlayChecks();
             LrcChecks();
             LocalLibraryChecks();
             await UpdateServiceChecksAsync();
@@ -79,12 +80,13 @@ internal static class Program
 
     private static void SettingsChecks()
     {
-        var settings = new AppSettings { ThemePreset = "Carbon", Volume = 0.42, Quality = AudioQuality.Lossless, HotkeyPlayPause = "Cmd+Shift+Space", LyricsOffsetMs = 650, WindowWidth = 1440, WindowHeight = 900, WindowLeft = 120, WindowTop = 80 };
+        var settings = new AppSettings { ThemePreset = "Carbon", Volume = 0.42, Quality = AudioQuality.Lossless, HotkeyPlayPause = "Cmd+Shift+Space", LyricsOffsetMs = 650, WindowWidth = 1440, WindowHeight = 900, WindowLeft = 120, WindowTop = 80, ThemeFollowSystem = true, ThemeAutoFamily = "Spotify", SearchHistory = new List<string> { "周杰伦", "晴天" } };
         AppSettingsService.Save(settings);
         var loaded = AppSettingsService.Load();
         Check(loaded.ThemePreset == "Carbon" && Math.Abs(loaded.Volume - 0.42) < 1e-6 && loaded.Quality == AudioQuality.Lossless &&
-              loaded.LyricsOffsetMs == 650 && loaded.WindowWidth == 1440 && loaded.WindowHeight == 900 && loaded.WindowLeft == 120 && loaded.WindowTop == 80,
-            "settings persist as JSON in the macOS data folder (including lyrics offset and window bounds)");
+              loaded.LyricsOffsetMs == 650 && loaded.WindowWidth == 1440 && loaded.WindowHeight == 900 && loaded.WindowLeft == 120 && loaded.WindowTop == 80 &&
+              loaded.ThemeFollowSystem && loaded.ThemeAutoFamily == "Spotify" && loaded.SearchHistory.SequenceEqual(new[] { "周杰伦", "晴天" }),
+            "settings persist as JSON in the macOS data folder (including lyrics offset, window bounds, auto theme and search history)");
         Check(loaded.HotkeyPlayPause == "Cmd+Shift+Space", "macOS default-style hotkey persists");
         var tracks = new List<TrackItem> { new() { Id = 7, Source = MusicSource.Netease, Name = "fixture", Artists = "tester", DurationMs = 1234 } };
         AppSettingsService.SaveLastQueue("fixture queue", tracks, 7);
@@ -92,6 +94,24 @@ internal static class Program
         Check(name == "fixture queue" && restored.Count == 1 && restored[0].Name == "fixture", "last queue round-trips through JSON");
         string launch = AppSettingsService.IsLaunchAtStartupEnabled() ? "on" : "off";
         Check(launch is "on" or "off", "launch-at-login status query is safe");
+    }
+
+    private static void RecentPlayChecks()
+    {
+        RecentPlayService.Clear();
+        var a = new TrackItem { Id = 11, Source = MusicSource.Netease, Name = "A", Artists = "X", Album = "Al", DurationMs = 1000 };
+        var b = new TrackItem { Id = 12, Source = MusicSource.Netease, Name = "B", Artists = "Y", Album = "Al", DurationMs = 2000 };
+        var now = new DateTime(2026, 12, 22, 10, 0, 0, DateTimeKind.Utc);
+        RecentPlayService.Record(a, now.AddMinutes(-5));
+        RecentPlayService.Record(b, now.AddMinutes(-3));
+        RecentPlayService.Record(a, now);
+        var recent = RecentPlayService.LoadTracks();
+        Check(recent.Count == 2 && recent[0].Name == "A" && recent[1].Name == "B",
+            "recent plays dedupe by track and keep newest first");
+        Check(RecentPlayService.Load()[0].PlayedAtUnixMs == new DateTimeOffset(now).ToUnixTimeMilliseconds(),
+            "recent plays store played timestamp");
+        RecentPlayService.Clear();
+        Check(RecentPlayService.Load().Count == 0, "recent plays clear removes history");
     }
 
     private static void LrcChecks()
