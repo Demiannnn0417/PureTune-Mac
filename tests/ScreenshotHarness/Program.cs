@@ -50,6 +50,7 @@ public static class Program
                     else if (mode == "verify") await RunVerify(window, outDir);
                     else if (mode == "toggles") await RunToggles(window, outDir);
                     else if (mode == "themes") await RunThemes(window, outDir);
+                    else if (mode == "improvements") await RunImprovements(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -347,6 +348,48 @@ public static class Program
         window.DebugLoadFakeTrack(true);
         await Task.Delay(420);
         Capture(window, outDir, "theme-AppleMusic-lyrics");
+    }
+
+    static async Task RunImprovements(MainWindow window, string outDir)
+    {
+        await Task.Delay(600);
+        var settings = Field<AppSettings>(window, "_settings");
+        // --- window bounds persistence ---
+        window.Width = 1200; window.Height = 760;
+        await Task.Delay(250);
+        Call(window, "SaveSettings", true);
+        Log($"bounds saved: w={settings.WindowWidth} h={settings.WindowHeight} left={settings.WindowLeft} top={settings.WindowTop}");
+        window.Width = 1260; window.Height = 800;
+        await Task.Delay(200);
+        // --- lyrics offset ---
+        window.DebugLoadFakeTrack(false);
+        var find = typeof(MainWindow).GetMethod("FindActiveLyric", Flags)!;
+        int idx0 = (int)find.Invoke(window, new object[] { TimeSpan.FromSeconds(20) })!;
+        Call(window, "SetLyricsOffset", 5000);
+        int idxAhead = (int)find.Invoke(window, new object[] { TimeSpan.FromSeconds(20) })!;
+        Call(window, "SetLyricsOffset", -5000);
+        int idxBehind = (int)find.Invoke(window, new object[] { TimeSpan.FromSeconds(20) })!;
+        Log($"lyrics offset: base(20s)={idx0} ahead+5s={idxAhead} behind-5s={idxBehind} savedMs={settings.LyricsOffsetMs} toast={ToastText(window)}");
+        Call(window, "SetLyricsOffset", 0);
+        Log($"lyrics offset reset: idx={(int)find.Invoke(window, new object[] { TimeSpan.FromSeconds(20) })!} ms={settings.LyricsOffsetMs} toast={ToastText(window)}");
+        // --- immersive auto-hide chrome ---
+        window.DebugLoadFakeTrack(true);
+        await Task.Delay(500);
+        var topBar = Field<Grid?>(window, "_immersiveTopBar");
+        var bottomBar = Field<Grid?>(window, "_immersiveBottomBar");
+        Log($"chrome initial: topOpacity={topBar?.Opacity:F2} topHit={topBar?.IsHitTestVisible} bottomOpacity={bottomBar?.Opacity:F2}");
+        Capture(window, outDir, "chrome-visible");
+        await Task.Delay(4300);
+        Log($"chrome after idle: topOpacity={topBar?.Opacity:F2} topHit={topBar?.IsHitTestVisible} bottomOpacity={bottomBar?.Opacity:F2} hidden={Field<bool>(window, "_immersiveChromeHidden")}");
+        Capture(window, outDir, "chrome-hidden");
+        window.MouseMove(new Point(640, 360), RawInputModifiers.None);
+        await Task.Delay(350);
+        Log($"chrome after mouse move: topOpacity={topBar?.Opacity:F2} topHit={topBar?.IsHitTestVisible} hidden={Field<bool>(window, "_immersiveChromeHidden")}");
+        Capture(window, outDir, "chrome-revealed");
+        // settings page updated with offset + auto-hide controls
+        window.DebugShowSettings("lyrics");
+        await Task.Delay(350);
+        Capture(window, outDir, "lyrics-settings-improved");
     }
 
     static async Task RunResize(MainWindow window, string outDir)

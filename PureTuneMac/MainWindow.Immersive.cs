@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
@@ -37,6 +38,12 @@ public sealed partial class MainWindow
     private Control? _immersiveLayer;
     private int _immersiveAnimGen;
     private bool _animateImmersiveOpen;
+    private Grid? _immersiveTopBar;
+    private Grid? _immersiveBottomBar;
+    private DispatcherTimer? _immersiveChromeTimer;
+    private DateTime _immersiveLastActivityUtc = DateTime.UtcNow;
+    private bool _immersiveChromeHidden;
+    private const double ImmersiveChromeIdleSeconds = 3.2;
     private readonly float[] _fftBuffer = new float[128];
     private readonly List<List<Run>?> _lyricWordRuns = new();
     private readonly List<List<byte>?> _lyricWordSteps = new();
@@ -84,6 +91,9 @@ public sealed partial class MainWindow
             _immersiveHost.Children.Clear();
             _immersiveHost.IsVisible = false;
             _immersiveLayer = null;
+            _immersiveTopBar = null;
+            _immersiveBottomBar = null;
+            _immersiveChromeHidden = false;
             return;
         }
         _isLyricsOpen = false;
@@ -101,6 +111,7 @@ public sealed partial class MainWindow
         _spectrum = null;
         _immPlayBtn = null; _immLikeBtn = null; _immFocusToggle = null; _immTransBtn = null; _immRomaBtn = null; _immProgress = null; _immVolume = null; _immMuteBtn = null;
         _immCurText = null; _immTotalText = null;
+        _immersiveTopBar = null; _immersiveBottomBar = null; _immersiveChromeHidden = false;
         UpdatePlayerBarVisuals();
         RefreshTopBarButtons();
         UpdateGlassTimers();
@@ -240,6 +251,79 @@ public sealed partial class MainWindow
         ToolTip.SetTip(btn, tip);
     }
 
+    private void EnsureImmersiveChromeTimer()
+    {
+        if (_immersiveChromeTimer != null) return;
+        _immersiveChromeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        _immersiveChromeTimer.Tick += (_, _) => TickImmersiveChromeAutoHide();
+        _immersiveChromeTimer.Start();
+    }
+
+    private bool ShouldAutoHideImmersiveChrome() =>
+        _isLyricsOpen && _settings.AutoHideImmersiveControls &&
+        (_isCoverFocus ? _settings.AutoHideOnCoverFocusPage : _settings.AutoHideOnLyricsPage) &&
+        !_dialogHost.IsVisible;
+
+    private void NotifyImmersiveChromeActivity()
+    {
+        if (!_isLyricsOpen) return;
+        _immersiveLastActivityUtc = DateTime.UtcNow;
+        if (_immersiveChromeHidden) ApplyImmersiveChromeVisibility(true);
+    }
+
+    private void ShowImmersiveChrome()
+    {
+        _immersiveLastActivityUtc = DateTime.UtcNow;
+        if (_isLyricsOpen) ApplyImmersiveChromeVisibility(true);
+    }
+
+    private void ApplyImmersiveChromeVisibility(bool visible)
+    {
+        _immersiveChromeHidden = !visible;
+        foreach (var bar in new[] { _immersiveTopBar, _immersiveBottomBar })
+        {
+            if (bar == null) continue;
+            bar.Opacity = visible ? 1 : 0;
+            bar.IsHitTestVisible = visible;
+        }
+    }
+
+    private void TickImmersiveChromeAutoHide()
+    {
+        if (!_isLyricsOpen || _immersiveTopBar == null || _immersiveBottomBar == null) return;
+        if (!ShouldAutoHideImmersiveChrome())
+        {
+            if (_immersiveChromeHidden) ApplyImmersiveChromeVisibility(true);
+            return;
+        }
+        if (_immersiveChromeHidden) return;
+        if (_immersiveTopBar.IsPointerOver || _immersiveBottomBar.IsPointerOver || _draggingProgress) return;
+        if ((DateTime.UtcNow - _immersiveLastActivityUtc).TotalSeconds >= ImmersiveChromeIdleSeconds)
+            ApplyImmersiveChromeVisibility(false);
+    }
+
+    internal void ShiftLyricsOffset(int deltaMs) => SetLyricsOffset(_settings.LyricsOffsetMs + deltaMs);
+
+    internal void SetLyricsOffset(int offsetMs)
+    {
+        _settings.LyricsOffsetMs = Math.Clamp(offsetMs, -10000, 10000);
+        SaveSettings();
+        int idx = FindActiveLyric(_player.Position);
+        _activeLyric = idx;
+        if (_isLyricsOpen)
+        {
+            SetActiveLyricVisual(idx, scrollToActive: true, smooth: false);
+            UpdateActiveWordProgress(_player.Position);
+        }
+        RefreshDesktopLyrics();
+        ShowToast(LyricsOffsetLabel(_settings.LyricsOffsetMs), 1.8);
+    }
+
+    private static string LyricsOffsetLabel(int offsetMs) =>
+        offsetMs == 0 ? "歌词偏移已重置（0 秒）" :
+        offsetMs > 0 ? $"歌词已提前 {offsetMs / 1000.0:0.#} 秒" :
+        $"歌词已延后 {-offsetMs / 1000.0:0.#} 秒";
+
     private void ToggleCoverFocus()
     {
         if (!_isLyricsOpen) return;
@@ -336,6 +420,9 @@ public sealed partial class MainWindow
         _immersiveHost.IsVisible = _isLyricsOpen;
         _immersiveHost.IsHitTestVisible = true;
         _immersiveLayer = null;
+        _immersiveTopBar = null;
+        _immersiveBottomBar = null;
+        _immersiveChromeHidden = false;
         _lyricsStack = null;
         _lyricsScroll = null;
         _lyricRows.Clear();
@@ -384,6 +471,9 @@ public sealed partial class MainWindow
 
         // Top bar
         var topBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Height = 38 };
+        var chromeFade = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(220) } };
+        topBar.Transitions = chromeFade;
+        _immersiveTopBar = topBar;
         var topLeft = Ui.Row(8,
             GlassPill("收起歌词", Icons.Down, false, CloseLyricsView),
             _currentTrack != null ? Ui.Text(_currentTrack.Name, 13, FontWeight.SemiBold, AppTheme.Brush(AppTheme.C("#E6FFFFFF"))) : null);
@@ -414,6 +504,8 @@ public sealed partial class MainWindow
 
         // Bottom hint / mini controls
         var bottomBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Height = 30 };
+        bottomBar.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(220) } };
+        _immersiveBottomBar = bottomBar;
         var hintLeft = Ui.Text("空格 播放/暂停  ·  ←/→ 切歌  ·  L 歌词  ·  F11 全屏", 11, fg: AppTheme.Brush(AppTheme.C("#80FFFFFF")));
         bottomBar.Children.Add(hintLeft);
         var bottomRight = Ui.Row(8, Ui.Text("PureTune Mac · 沉浸歌词", 11, fg: AppTheme.Brush(AppTheme.C("#66FFFFFF"))));
@@ -455,6 +547,8 @@ public sealed partial class MainWindow
             UpdateSpectrumFrame();
         }
         UpdateImmersiveProgress(_player.Position.TotalSeconds, Math.Max(1, EffectiveDuration().TotalSeconds));
+        _immersiveLastActivityUtc = DateTime.UtcNow;
+        ApplyImmersiveChromeVisibility(true);
     }
 
     private static void AddGlow(Grid host, Color color, double size, double marginLeft, double marginTop, double opacity,
@@ -637,9 +731,11 @@ public sealed partial class MainWindow
                 if (e.GetCurrentPoint(row).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
                 if (lineIndex >= 0 && lineIndex < _lyrics.Count)
                 {
-                    _player.Seek(_lyrics[lineIndex].Time);
+                    var seekTarget = _lyrics[lineIndex].Time - TimeSpan.FromMilliseconds(_settings.LyricsOffsetMs);
+                    if (seekTarget < TimeSpan.Zero) seekTarget = TimeSpan.Zero;
+                    _player.Seek(seekTarget);
                     _activeLyric = -1;
-                    UpdateActiveLyric(_lyrics[lineIndex].Time);
+                    UpdateActiveLyric(seekTarget);
                 }
             };
             _lyricRows.Add(row);
@@ -725,7 +821,7 @@ public sealed partial class MainWindow
         var steps = _lyricWordSteps[_activeLyric];
         if (words.Count == 0 || steps == null) return;
         int count = Math.Min(words.Count, runs.Count);
-        double posMs = pos.TotalMilliseconds;
+        double posMs = (pos + TimeSpan.FromMilliseconds(_settings.LyricsOffsetMs)).TotalMilliseconds;
         for (int i = 0; i < count; i++)
         {
             double startMs = words[i].Start.TotalMilliseconds;

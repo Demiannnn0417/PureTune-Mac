@@ -11,7 +11,7 @@
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationTitle>PureTune Mac</ApplicationTitle>
     <Description>PureTune Mac — lightweight native macOS music player built with .NET 10, Avalonia and a BASS gapless audio engine.</Description>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
   </PropertyGroup>

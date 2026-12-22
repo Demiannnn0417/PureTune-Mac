@@ -948,18 +948,50 @@ public sealed partial class MainWindow
             RenderSettingsDialog();
         })));
         stack.Children.Add(Ui.Separator(2));
-        stack.Children.Add(Ui.Separator(2));
         stack.Children.Add(Ui.SettingRow("逐词高亮歌词", "按 YRC 逐词时间戳或 LRC 分词时间轴对当前句进行卡拉 OK 式逐词着色。", Ui.ToggleSwitch(_settings.EnableWordByWordLyrics, v =>
         {
             _settings.EnableWordByWordLyrics = v; SaveSettings();
             if (_isLyricsOpen) { RenderImmersive(); }
             RenderSettingsDialog();
         })));
+        stack.Children.Add(Ui.Separator(2));
+        Button OffsetBtn(string label, int delta, bool enabled = true)
+        {
+            var btn = Ui.Btn(Ui.Text(label, 12, FontWeight.SemiBold, Ui.B(t.TextPrimary)),
+                () => { SetLyricsOffset(_settings.LyricsOffsetMs + delta); RenderSettingsDialog(); },
+                "chip", bg: Ui.B(t.Surface), radius: 9, padding: new Thickness(10, 0), height: 28);
+            btn.BorderBrush = Ui.B(t.Border);
+            btn.BorderThickness = new Thickness(1);
+            btn.IsEnabled = enabled;
+            return btn;
+        }
+        string OffsetText() => _settings.LyricsOffsetMs == 0
+            ? "0.0s"
+            : $"{(_settings.LyricsOffsetMs > 0 ? "+" : string.Empty)}{_settings.LyricsOffsetMs / 1000.0:0.0}s";
+        var offsetValue = Ui.Text(OffsetText(), 12.5, FontWeight.SemiBold, Ui.B(t.Accent));
+        offsetValue.Width = 48;
+        offsetValue.TextAlignment = TextAlignment.Center;
+        var offsetControls = Ui.Row(6,
+            OffsetBtn("延后 0.5s", -500),
+            offsetValue,
+            OffsetBtn("提前 0.5s", 500),
+            OffsetBtn("重置", -_settings.LyricsOffsetMs, _settings.LyricsOffsetMs != 0));
+        stack.Children.Add(Ui.SettingRow("歌词时间偏移", "歌词比音乐慢时选择「提前」，歌词比音乐快时选择「延后」；也可用快捷键 [ / ] 每次微调 0.5 秒。", offsetControls));
         stack.Children.Add(SettingsSection("沉浸歌词页"));
         stack.Children.Add(Ui.SettingRow("实时频谱可视化", "在歌词页底部显示由 BASS FFT 驱动的柔焦对称频谱与海浪律动。", Ui.ToggleSwitch(_settings.EnableLyricsVisualizer, v =>
         {
             _settings.EnableLyricsVisualizer = v; SaveSettings();
             if (_isLyricsOpen) { RenderImmersive(); }
+            RenderSettingsDialog();
+        })));
+        stack.Children.Add(Ui.Separator(2));
+        stack.Children.Add(Ui.SettingRow("自动隐藏歌词页控件", "进入歌词页约 3 秒无操作后自动淡出顶部与底部控件，移动鼠标或按键即可恢复显示。", Ui.ToggleSwitch(_settings.AutoHideImmersiveControls, v =>
+        {
+            _settings.AutoHideImmersiveControls = v;
+            _settings.AutoHideOnLyricsPage = v;
+            _settings.AutoHideOnCoverFocusPage = v;
+            SaveSettings();
+            if (_isLyricsOpen) ShowImmersiveChrome();
             RenderSettingsDialog();
         })));
         stack.Children.Add(Ui.Separator(2));
@@ -970,7 +1002,7 @@ public sealed partial class MainWindow
             SaveSettings();
             RenderSettingsDialog();
         })));
-        stack.Children.Add(Ui.Muted("小提示：在沉浸歌词页点击专辑封面可进入「纯享封面模式」，按 F11 进入全屏，按 Esc 退出歌词页。", 12, wrap: true, maxLines: 3));
+        stack.Children.Add(Ui.Muted("小提示：在沉浸歌词页点击专辑封面可进入「纯享封面模式」，按 F11 全屏，按 Esc 退出，「[ / ]」微调歌词偏移。", 12, wrap: true, maxLines: 3));
         return stack;
     }
 

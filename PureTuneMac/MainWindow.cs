@@ -204,11 +204,12 @@ public sealed partial class MainWindow : Window
         _currentActualQuality = GetPreferredQuality(_activeSource);
 
         Title = "PureTune Mac";
-        Width = 1260;
-        Height = 800;
         MinWidth = 1040;
         MinHeight = 680;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Width = Math.Clamp(_settings.WindowWidth > 0 ? _settings.WindowWidth : 1260, MinWidth, 3200);
+        Height = Math.Clamp(_settings.WindowHeight > 0 ? _settings.WindowHeight : 800, MinHeight, 2200);
+        bool hasSavedWindowPosition = _settings.WindowLeft.HasValue && _settings.WindowTop.HasValue;
+        WindowStartupLocation = hasSavedWindowPosition ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen;
         ExtendClientAreaToDecorationsHint = true;
         ExtendClientAreaTitleBarHeightHint = 38;
         ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome;
@@ -229,6 +230,9 @@ public sealed partial class MainWindow : Window
         Closing += OnWindowClosing;
         Opened += OnWindowOpened;
         KeyDown += OnWindowKeyDown;
+        AddHandler(InputElement.PointerMovedEvent, (_, _) => NotifyImmersiveChromeActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.PointerPressedEvent, (_, _) => NotifyImmersiveChromeActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        EnsureImmersiveChromeTimer();
         SizeChanged += (_, _) =>
         {
             // Re-run width constraints after the layout pass has committed the new window bounds.
@@ -263,8 +267,38 @@ public sealed partial class MainWindow : Window
     private AudioQuality GetPreferredQuality(MusicSource source) =>
         source == MusicSource.QQ ? _settings.QQQuality : _settings.Quality;
 
+    private void RememberWindowBounds()
+    {
+        if (!IsVisible || WindowState != WindowState.Normal) return;
+        if (Bounds.Width < MinWidth - 1 || Bounds.Height < MinHeight - 1) return;
+        _settings.WindowWidth = Math.Round(Bounds.Width);
+        _settings.WindowHeight = Math.Round(Bounds.Height);
+        var pos = Position;
+        _settings.WindowLeft = pos.X;
+        _settings.WindowTop = pos.Y;
+    }
+
+    private void RestoreAndClampWindowBounds()
+    {
+        if (Screens?.Primary is not { } screen) return;
+        var area = screen.WorkingArea;
+        double scale = RenderScaling > 0 ? RenderScaling : 1.0;
+        double maxW = Math.Max(MinWidth, area.Width / scale - 20);
+        double maxH = Math.Max(MinHeight, area.Height / scale - 20);
+        Width = Math.Min(Width, maxW);
+        Height = Math.Min(Height, maxH);
+        if (_settings.WindowLeft is not { } left || _settings.WindowTop is not { } top) return;
+        int minX = area.X - 100;
+        int maxX = Math.Max(minX, area.Right - 240);
+        int maxY = Math.Max(area.Y, area.Bottom - 160);
+        Position = new PixelPoint(
+            (int)Math.Clamp(left, minX, maxX),
+            (int)Math.Clamp(top, area.Y, maxY));
+    }
+
     private void SaveSettings(bool sync = false)
     {
+        RememberWindowBounds();
         _settings.IsSidebarCollapsed = _isSidebarCollapsed;
         _settings.Volume = _player.Volume;
         _settings.IsMuted = _player.IsMuted;

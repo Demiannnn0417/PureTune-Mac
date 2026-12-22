@@ -660,7 +660,7 @@ public sealed partial class MainWindow
     private int FindActiveLyric(TimeSpan pos)
     {
         if (_lyrics.Count == 0) return -1;
-        double ms = pos.TotalMilliseconds;
+        double ms = (pos + TimeSpan.FromMilliseconds(_settings.LyricsOffsetMs)).TotalMilliseconds;
         int lo = 0, hi = _lyrics.Count - 1, result = 0;
         if (ms < _lyrics[0].Time.TotalMilliseconds) return 0;
         while (lo <= hi)
@@ -756,7 +756,9 @@ public sealed partial class MainWindow
 
     public void HideToTray()
     {
+        RememberWindowBounds();
         SaveLastPlaybackState();
+        SaveSettings();
         Hide();
         // Hiding the whole app (not just the window) makes a Dock-icon click / Cmd-Tab trigger
         // didBecomeActive, which our native observer uses to restore the window. When a floating
@@ -781,6 +783,7 @@ public sealed partial class MainWindow
         _isReallyQuitting = true;
         try
         {
+            RememberWindowBounds();
             SaveLastPlaybackState();
             AppSettingsService.Save(_settings);
             _desktopLyrics?.ForceClose();
@@ -805,6 +808,7 @@ public sealed partial class MainWindow
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (_hotkeyCaptureKind != null && CaptureHotkeyFromKey(e)) return;
+        NotifyImmersiveChromeActivity();
         bool typing = FocusManager?.GetFocusedElement() is TextBox;
         if (e.Key == Key.Escape)
         {
@@ -861,6 +865,16 @@ public sealed partial class MainWindow
         else if (e.Key == Key.L && (e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control))
         {
             if (!_isLyricsOpen) OpenLyricsView();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.OemOpenBrackets && e.KeyModifiers == KeyModifiers.None)
+        {
+            ShiftLyricsOffset(-500);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.OemCloseBrackets && e.KeyModifiers == KeyModifiers.None)
+        {
+            ShiftLyricsOffset(500);
             e.Handled = true;
         }
     }

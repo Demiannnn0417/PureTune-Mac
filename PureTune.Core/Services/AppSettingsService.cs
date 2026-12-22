@@ -6,7 +6,7 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.4.0";
+    public const string CurrentAppVersion = "1.5.0";
 
     public string LastSeenVersion { get; set; } = string.Empty;
     // AppleMusic (默认 Apple Music 浅色), AppleMusicDark, Spotify, SpotifyLight, Dynamic, WarmSand
@@ -55,6 +55,8 @@ public class AppSettings
     public bool EnableExclusiveOutput { get; set; } = false;
     public bool ShowLyricsTranslation { get; set; } = true;
     public bool ShowLyricsRomaji { get; set; } = false;
+    // 歌词时间偏移（毫秒）：正数让歌词提前，负数让歌词延后。
+    public int LyricsOffsetMs { get; set; } = 0;
 
     // 桌面顶层歌词设置（特调版默认最小化自动开启；标准版默认关闭）
     public bool? DesktopLyricsOnMinimize { get; set; }
@@ -73,6 +75,12 @@ public class AppSettings
     public double DesktopLyricsImmersiveHeight { get; set; } = 360.0;
     public double? DesktopLyricsLeft { get; set; }
     public double? DesktopLyricsTop { get; set; }
+
+    // 主窗口尺寸与位置记忆
+    public double WindowWidth { get; set; } = 1260;
+    public double WindowHeight { get; set; } = 800;
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
 
     // 其余字段均为值类型或字符串。后台序列化只读快照，不访问 UI 线程正在修改的对象。
     internal AppSettings Snapshot()

@@ -79,10 +79,12 @@ internal static class Program
 
     private static void SettingsChecks()
     {
-        var settings = new AppSettings { ThemePreset = "Carbon", Volume = 0.42, Quality = AudioQuality.Lossless, HotkeyPlayPause = "Cmd+Shift+Space" };
+        var settings = new AppSettings { ThemePreset = "Carbon", Volume = 0.42, Quality = AudioQuality.Lossless, HotkeyPlayPause = "Cmd+Shift+Space", LyricsOffsetMs = 650, WindowWidth = 1440, WindowHeight = 900, WindowLeft = 120, WindowTop = 80 };
         AppSettingsService.Save(settings);
         var loaded = AppSettingsService.Load();
-        Check(loaded.ThemePreset == "Carbon" && Math.Abs(loaded.Volume - 0.42) < 1e-6 && loaded.Quality == AudioQuality.Lossless, "settings persist as JSON in the macOS data folder");
+        Check(loaded.ThemePreset == "Carbon" && Math.Abs(loaded.Volume - 0.42) < 1e-6 && loaded.Quality == AudioQuality.Lossless &&
+              loaded.LyricsOffsetMs == 650 && loaded.WindowWidth == 1440 && loaded.WindowHeight == 900 && loaded.WindowLeft == 120 && loaded.WindowTop == 80,
+            "settings persist as JSON in the macOS data folder (including lyrics offset and window bounds)");
         Check(loaded.HotkeyPlayPause == "Cmd+Shift+Space", "macOS default-style hotkey persists");
         var tracks = new List<TrackItem> { new() { Id = 7, Source = MusicSource.Netease, Name = "fixture", Artists = "tester", DurationMs = 1234 } };
         AppSettingsService.SaveLastQueue("fixture queue", tracks, 7);

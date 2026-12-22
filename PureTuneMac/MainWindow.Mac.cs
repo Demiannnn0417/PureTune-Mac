@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     {
         if (_macInitialized) return;
         _macInitialized = true;
+        RestoreAndClampWindowBounds();
         if (Environment.GetEnvironmentVariable("PURETUNE_HEADLESS") == "1") return;
         try
         {
