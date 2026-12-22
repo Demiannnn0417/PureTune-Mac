@@ -922,6 +922,7 @@ public class AudioPlayerService : IDisposable
     public bool TryGetSpectrum(float[] fft128) => IsPlaying && _engine.TryGetSpectrum(fft128);
 
     public void SetPreferredOutputDevice(string? deviceName) => _engine.SetPreferredOutputDevice(deviceName);
+    public void SetEqualizer(float[]? gains) => _engine.SetEqualizer(gains);
     public List<AudioOutputDevice> GetOutputDevices() => _engine.GetOutputDevices();
     public bool SwitchOutputDevice(int deviceIndex, string? deviceName) => _engine.SwitchOutputDevice(deviceIndex, deviceName);
 

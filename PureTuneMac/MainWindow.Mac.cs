@@ -86,6 +86,7 @@ public sealed partial class MainWindow
             menu.Add(Item("取消定时关闭", CancelSleepTimer));
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(Item("歌词页", () => { RestoreFromTray(); if (!_isLyricsOpen) OpenLyricsView(); }));
+            menu.Add(Item("迷你播放器 (⌘⇧M)", ToggleMiniPlayer));
             menu.Add(Item("设置…", () => { RestoreFromTray(); OpenSettings(); }));
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(Item("退出 PureTune Mac", () => QuitApplication()));
@@ -258,8 +259,10 @@ public sealed partial class MainWindow
             if (!_settings.ThemeFollowSystem) return;
             string target = AppTheme.ResolveAutoTheme(_settings.ThemeAutoFamily, e.ThemeVariant == PlatformThemeVariant.Dark);
             if (string.Equals(AppTheme.Current.Key, target, StringComparison.OrdinalIgnoreCase)) return;
-            AppTheme.Apply(target, AppTheme.Palette);
+            AppTheme.Apply(target, AppTheme.Palette, _settings.CustomAccent);
             RebuildUi();
+            _desktopLyrics?.ApplyStyleFromSettings();
+            RefreshMiniPlayer();
             if (_isSettingsOpen && _settingsTab == "appearance") RenderSettingsDialog();
         });
     }

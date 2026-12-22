@@ -78,6 +78,18 @@ public sealed class DesktopLyricsWindow : Window
         Height = height;
         Topmost = s.DesktopLyricsTopmost;
         double opacity = Math.Clamp(s.DesktopLyricsOpacity, 0.25, 1.0);
+        string colorScheme = string.Equals(s.DesktopLyricsColorTheme, "Light", StringComparison.OrdinalIgnoreCase) ? "Light"
+            : string.Equals(s.DesktopLyricsColorTheme, "Theme", StringComparison.OrdinalIgnoreCase) ? "Theme" : "Dark";
+        var appTheme = AppTheme.Current;
+        bool lightCard = colorScheme == "Light" || (colorScheme == "Theme" && !appTheme.IsDark);
+        Color textPrimary = lightCard ? AppTheme.C("#F01C1C1E") : Colors.White;
+        Color titleColor = lightCard ? AppTheme.C("#991C1C1E") : AppTheme.C("#99FFFFFF");
+        Color panelBg = colorScheme == "Light" ? AppTheme.C("#EBFFFFFF")
+            : colorScheme == "Theme" ? (appTheme.IsDark ? AppTheme.Mix(appTheme.Card, AppTheme.C("#111114"), 0.25) : AppTheme.C("#F2FFFFFF"))
+            : AppTheme.C("#D914141C");
+        Color panelBorder = colorScheme == "Light" ? AppTheme.C("#26000000")
+            : colorScheme == "Theme" ? AppTheme.WithAlpha(appTheme.Accent, 0.45)
+            : AppTheme.C("#2EFFFFFF");
 
         if (!_positionInitialized)
         {
@@ -92,6 +104,7 @@ public sealed class DesktopLyricsWindow : Window
                 Position = new PixelPoint(area.X + Math.Max(0, (area.Width - (int)width) / 2), area.Y + area.Height - (int)height - 110);
             }
         }
+        ClampPositionToScreens();
 
         _panel.Child = null;
         _prevText = _currentText = _nextText = _transText = _romaText = _titleText = null;
@@ -122,37 +135,38 @@ public sealed class DesktopLyricsWindow : Window
         {
             IsHitTestVisible = true;
             _panel.Opacity = 1;
-            _panel.Background = AppTheme.Brush(AppTheme.C("#D914141C"));
-            _panel.BorderBrush = AppTheme.Brush(AppTheme.C("#2EFFFFFF"));
+            _panel.Background = AppTheme.Brush(panelBg);
+            _panel.BorderBrush = AppTheme.Brush(panelBorder);
             _panel.BorderThickness = new Thickness(1);
             _panel.Padding = new Thickness(20, 8, 16, 12);
-            _panel.BoxShadow = Ui.Shadow(140, 36, 12);
+            _panel.BoxShadow = Ui.Shadow(lightCard ? (byte)70 : (byte)140, 36, 12);
+            bool positionLocked = s.DesktopLyricsPositionLocked;
 
             var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
             // Drag bar / chrome
             var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Height = 26 };
-            _titleText = Ui.Text("桌面歌词 · 拖动可移动", 11, FontWeight.Medium, AppTheme.Brush(AppTheme.C("#99FFFFFF")));
+            _titleText = Ui.Text("桌面歌词 · 拖动可移动", 11, FontWeight.Medium, AppTheme.Brush(titleColor));
             bar.Children.Add(_titleText);
             var lockBtn = Ui.IconButton(_clickThrough ? Icons.Lock : Icons.Unlock, _clickThrough ? "已锁定（鼠标穿透）" : "锁定并启用鼠标穿透",
-                () => { _clickThrough = !_clickThrough; _owner.Settings.DesktopLyricsClickThrough = _clickThrough; _owner.PersistDesktopLyricsSetting(); SetClickThrough(_clickThrough); }, 26, 14, AppTheme.C("#CCFFFFFF"), AppTheme.C("#24FFFFFF"), 8);
+                () => { _clickThrough = !_clickThrough; _owner.Settings.DesktopLyricsClickThrough = _clickThrough; _owner.PersistDesktopLyricsSetting(); SetClickThrough(_clickThrough); }, 26, 14, AppTheme.WithAlpha(textPrimary, 0.8), AppTheme.C("#24FFFFFF"), 8);
             Grid.SetColumn(lockBtn, 1);
             bar.Children.Add(lockBtn);
-            var closeBtn = Ui.IconButton(Icons.Close, "关闭桌面歌词", () => _owner.HideDesktopLyricsFromWindow(), 26, 14, AppTheme.C("#CCFFFFFF"), AppTheme.C("#24FFFFFF"), 8);
+            var closeBtn = Ui.IconButton(Icons.Close, "关闭桌面歌词", () => _owner.HideDesktopLyricsFromWindow(), 26, 14, AppTheme.WithAlpha(textPrimary, 0.8), AppTheme.C("#24FFFFFF"), 8);
             Grid.SetColumn(closeBtn, 2);
             bar.Children.Add(closeBtn);
             bar.PointerPressed += (_, e) =>
             {
-                if (e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+                if (!_owner.Settings.DesktopLyricsPositionLocked && e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
             };
-            bar.Cursor = new Cursor(StandardCursorType.SizeAll);
+            bar.Cursor = new Cursor(positionLocked ? StandardCursorType.Arrow : StandardCursorType.SizeAll);
             layout.Children.Add(bar);
 
             var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
-            _prevText = MakeLine(immersive ? 15 : 0, 0.42, AppTheme.C("#FFFFFFFF"));
-            _currentText = MakeLine(immersive ? s.DesktopLyricsImmersiveFontSize : s.DesktopLyricsFontSize, 1.0, Colors.White, bold: immersive, center: !immersive);
-            _romaText = MakeLine(immersive ? 12.5 : 0, 0.7, AppTheme.C("#D9FFFFFF"));
-            _transText = MakeLine(immersive ? 12.5 : 13, 0.78, AppTheme.C("#E6FFFFFF"), center: !immersive);
-            _nextText = MakeLine(immersive ? 15 : 0, 0.48, AppTheme.C("#FFFFFFFF"));
+            _prevText = MakeLine(immersive ? 15 : 0, 0.42, textPrimary);
+            _currentText = MakeLine(immersive ? s.DesktopLyricsImmersiveFontSize : s.DesktopLyricsFontSize, 1.0, textPrimary, bold: immersive, center: !immersive);
+            _romaText = MakeLine(immersive ? 12.5 : 0, 0.7, textPrimary);
+            _transText = MakeLine(immersive ? 12.5 : 13, 0.78, textPrimary, center: !immersive);
+            _nextText = MakeLine(immersive ? 15 : 0, 0.48, textPrimary);
             if (immersive)
             {
                 _prevText.MaxLines = 1;
@@ -174,13 +188,32 @@ public sealed class DesktopLyricsWindow : Window
             _panel.Child = layout;
             _panel.PointerPressed += (_, e) =>
             {
-                if (e.GetCurrentPoint(_panel).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+                if (!_owner.Settings.DesktopLyricsPositionLocked && e.GetCurrentPoint(_panel).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
             };
-            _panel.Cursor = new Cursor(StandardCursorType.SizeAll);
+            _panel.Cursor = new Cursor(positionLocked ? StandardCursorType.Arrow : StandardCursorType.SizeAll);
         }
 
         UpdateContent();
         ApplyNativeClickThrough(clickThrough);
+    }
+
+    private void ClampPositionToScreens()
+    {
+        try
+        {
+            var screens = Screens?.All;
+            if (screens == null || screens.Count == 0) return;
+            var pos = Position;
+            int w = (int)Math.Max(120, Width);
+            int h = (int)Math.Max(60, Height);
+            bool visible = screens.Any(sc =>
+                pos.X + w > sc.Bounds.X + 40 && pos.X < sc.Bounds.Right - 40 &&
+                pos.Y + h > sc.Bounds.Y + 20 && pos.Y < sc.Bounds.Bottom - 20);
+            if (visible) return;
+            var area = Screens?.Primary?.WorkingArea ?? screens[0].WorkingArea;
+            Position = new PixelPoint(area.X + Math.Max(0, (area.Width - w) / 2), area.Y + Math.Max(0, area.Height - h - 110));
+        }
+        catch { }
     }
 
     private void ApplyNativeClickThrough(bool enabled)

@@ -11,7 +11,7 @@ case "$ARCH" in arm64) RID="osx-arm64" ;; x86_64|x64) RID="osx-x64" ;; *) echo "
 SELF_CONTAINED="${SELF_CONTAINED:-1}"
 APP="$OUT_DIR/PureTune Mac.app"
 PUB="$ROOT/build/publish-$RID"
-VERSION="1.7.0"
+VERSION="1.8.0"
 
 if command -v swiftc >/dev/null 2>&1; then
   PURETUNE_NATIVE_ARCH="$ARCH" "$ROOT/scripts/build-native.sh" >/dev/null || true

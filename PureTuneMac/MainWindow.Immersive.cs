@@ -441,9 +441,28 @@ public sealed partial class MainWindow
         Color s = AppTheme.FromRgb(palette.Secondary);
         Color a = AppTheme.FromRgb(palette.Accent);
         Color deep = AppTheme.FromRgb(palette.DeepBase);
-        // Immersive backdrop is always dark and cover-tinted, like the upstream WPF lyrics page.
-        Color top = AppTheme.Mix(deep, AppTheme.C("#090A12"), 0.35);
-        Color bottom = AppTheme.Mix(AppTheme.Darken(p, 0.45), AppTheme.Darken(s, 0.5), 0.45);
+        // Immersive backdrop is always dark and tinted; style follows LyricsBackgroundStyle.
+        string bgStyle = (_settings.LyricsBackgroundStyle ?? "Cinematic").Trim();
+        Color top, bottom;
+        double glowP, glowS, glowA;
+        if (bgStyle.Equals("Black", StringComparison.OrdinalIgnoreCase))
+        {
+            top = AppTheme.C("#060608");
+            bottom = AppTheme.C("#020203");
+            glowP = 0.10; glowS = 0.08; glowA = 0.07;
+        }
+        else if (bgStyle.Equals("Soft", StringComparison.OrdinalIgnoreCase))
+        {
+            top = AppTheme.Mix(deep, AppTheme.C("#101018"), 0.55);
+            bottom = AppTheme.Mix(AppTheme.Darken(p, 0.58), AppTheme.Darken(s, 0.62), 0.5);
+            glowP = 0.24; glowS = 0.20; glowA = 0.14;
+        }
+        else
+        {
+            top = AppTheme.Mix(deep, AppTheme.C("#090A12"), 0.35);
+            bottom = AppTheme.Mix(AppTheme.Darken(p, 0.45), AppTheme.Darken(s, 0.5), 0.45);
+            glowP = 0.46; glowS = 0.42; glowA = 0.32;
+        }
         var backdrop = new Grid
         {
             Background = new LinearGradientBrush
@@ -454,9 +473,9 @@ public sealed partial class MainWindow
             },
             ClipToBounds = true
         };
-        AddGlow(backdrop, p, 760, -180, -220, 0.46, HorizontalAlignment.Left, VerticalAlignment.Top);
-        AddGlow(backdrop, s, 620, -100, -160, 0.42, HorizontalAlignment.Right, VerticalAlignment.Bottom);
-        AddGlow(backdrop, a, 460, -40, -80, 0.32, HorizontalAlignment.Right, VerticalAlignment.Top);
+        AddGlow(backdrop, p, 760, -180, -220, glowP, HorizontalAlignment.Left, VerticalAlignment.Top);
+        AddGlow(backdrop, s, 620, -100, -160, glowS, HorizontalAlignment.Right, VerticalAlignment.Bottom);
+        AddGlow(backdrop, a, 460, -40, -80, glowA, HorizontalAlignment.Right, VerticalAlignment.Top);
         // Cinematic masthead gradient overlay
         backdrop.Children.Add(new Border
         {
@@ -651,6 +670,8 @@ public sealed partial class MainWindow
         return grid;
     }
 
+    private double LyricFontScale => Math.Clamp(_settings.LyricsFontScale <= 0 ? 1.0 : _settings.LyricsFontScale, 0.85, 1.30);
+
     private void RenderLyricsIntoHost()
     {
         if (_lyricsStack == null) return;
@@ -660,6 +681,7 @@ public sealed partial class MainWindow
         ResetWordRunState();
         var showTrans = _settings.ShowLyricsTranslation;
         var showRoma = _settings.ShowLyricsRomaji;
+        double scale = LyricFontScale;
         if (_lyricsPlaceholder != null)
         {
             _lyricsPlaceholder.IsVisible = _lyrics.Count == 0;
@@ -674,9 +696,9 @@ public sealed partial class MainWindow
             var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 3 };
             var main = new TextBlock
             {
-                FontSize = 19, FontWeight = FontWeight.Medium,
+                FontSize = 19 * scale, FontWeight = FontWeight.Medium,
                 Foreground = AppTheme.Brush(AppTheme.C("#70FFFFFF")),
-                TextWrapping = TextWrapping.Wrap, LineHeight = 28
+                TextWrapping = TextWrapping.Wrap, LineHeight = 28 * scale
             };
             List<Run>? wordRuns = null;
             List<byte>? wordSteps = null;
@@ -706,23 +728,23 @@ public sealed partial class MainWindow
             {
                 stack.Children.Add(new TextBlock
                 {
-                    Text = line.Translation, FontSize = 13.5, FontWeight = FontWeight.Medium,
-                    Foreground = AppTheme.Brush(AppTheme.C("#8CFFFFFF")), TextWrapping = TextWrapping.Wrap, LineHeight = 20
+                    Text = line.Translation, FontSize = 13.5 * scale, FontWeight = FontWeight.Medium,
+                    Foreground = AppTheme.Brush(AppTheme.C("#8CFFFFFF")), TextWrapping = TextWrapping.Wrap, LineHeight = 20 * scale
                 });
             }
             if (showRoma && line.HasRomaji)
             {
                 stack.Children.Add(new TextBlock
                 {
-                    Text = line.Romaji, FontSize = 12.5, FontStyle = FontStyle.Italic,
-                    Foreground = AppTheme.Brush(AppTheme.C("#70FFFFFF")), TextWrapping = TextWrapping.Wrap, LineHeight = 19
+                    Text = line.Romaji, FontSize = 12.5 * scale, FontStyle = FontStyle.Italic,
+                    Foreground = AppTheme.Brush(AppTheme.C("#70FFFFFF")), TextWrapping = TextWrapping.Wrap, LineHeight = 19 * scale
                 });
             }
             var row = new Border
             {
                 Child = stack,
                 CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(16, 9),
+                Padding = new Thickness(16, 9 * scale),
                 Background = Brushes.Transparent,
                 Margin = new Thickness(0, 1),
                 Cursor = new Cursor(StandardCursorType.Hand)
@@ -756,6 +778,7 @@ public sealed partial class MainWindow
     {
         if (_lyricsStack == null || _lyrics.Count == 0) return;
         bool showTrans = _settings.ShowLyricsTranslation;
+        double scale = LyricFontScale;
         for (int i = 0; i < _lyricRows.Count && i < _lyrics.Count; i++)
         {
             bool active = i == idx;
@@ -763,7 +786,7 @@ public sealed partial class MainWindow
             var row = _lyricRows[i];
             var main = _lyricMainTexts[i];
             row.Background = active ? AppTheme.Brush(AppTheme.C("#22FFFFFF")) : Brushes.Transparent;
-            main.FontSize = active ? 23 : (near ? 20 : 19);
+            main.FontSize = (active ? 23 : (near ? 20 : 19)) * scale;
             main.FontWeight = active ? FontWeight.Bold : (near ? FontWeight.SemiBold : FontWeight.Medium);
             main.Foreground = active ? Brushes.White : AppTheme.Brush(near ? AppTheme.C("#B0FFFFFF") : AppTheme.C("#66FFFFFF"));
             if (i < _lyricWordRuns.Count && _lyricWordRuns[i] is { } runs)

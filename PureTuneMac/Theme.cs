@@ -140,7 +140,7 @@ public static class AppTheme
         _ => AppleMusic
     };
 
-    public static void Apply(string? key, AmbientPalette? palette = null)
+    public static void Apply(string? key, AmbientPalette? palette = null, string? customAccent = null)
     {
         if (palette != null) Palette = palette;
         Current = NormalizeKey(key) switch
@@ -152,6 +152,24 @@ public static class AppTheme
             "Dynamic" => BuildDynamic(Palette),
             _ => AppleMusic
         };
+        if (!string.IsNullOrWhiteSpace(customAccent))
+        {
+            try
+            {
+                Color accent = Color.Parse(customAccent.Trim());
+                double luminance = (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255.0;
+                Color onAccent = luminance > 0.52 ? C("#0B0B0D") : Colors.White;
+                Current = Current with
+                {
+                    Accent = Color.FromArgb(255, accent.R, accent.G, accent.B),
+                    AccentHover = Lighten(accent, 0.16),
+                    AccentSoft = WithAlpha(accent, 0.18),
+                    OnAccent = onAccent,
+                    Swatch1 = accent
+                };
+            }
+            catch { }
+        }
         // Keep popups, flyouts and default control chrome in sync with our custom palette.
         if (Application.Current != null)
             Application.Current.RequestedThemeVariant = Current.IsDark ? ThemeVariant.Dark : ThemeVariant.Light;

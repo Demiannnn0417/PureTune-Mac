@@ -394,6 +394,60 @@ public sealed partial class MainWindow
         }
     }
 
+    private async Task PickLocalM3uAsync()
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入 M3U 歌单",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("M3U 播放列表") { Patterns = new[] { "*.m3u", "*.m3u8" } },
+                    FilePickerFileTypes.All
+                }
+            });
+            var path = files.FirstOrDefault()?.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var (added, skipped) = _localMusic.ImportM3u(path);
+            RefreshLocalTracksAfterChange($"已从 M3U 导入 {added} 首本地歌曲" + (skipped > 0 ? $"，跳过 {skipped} 个不支持的文件" : string.Empty));
+        }
+        catch (Exception ex) { DiagnosticLogger.Warn("LocalMusic", ex.Message); ShowToast("无法读取 M3U 歌单"); }
+    }
+
+    private async Task ExportLocalM3uAsync()
+    {
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出当前本地列表为 M3U",
+                SuggestedFileName = "PureTune-本地音乐.m3u8",
+                DefaultExtension = "m3u8",
+                FileTypeChoices = new[] { new FilePickerFileType("M3U 播放列表") { Patterns = new[] { "*.m3u8", "*.m3u" } } }
+            });
+            var path = file?.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            int count = LocalMusicService.ExportM3u(path, _allTracksInView);
+            ShowToast(count > 0 ? $"已导出 {count} 首本地歌曲到 M3U" : "当前列表没有可导出的本地歌曲", 2.0);
+        }
+        catch (Exception ex) { DiagnosticLogger.Warn("LocalMusic", ex.Message); ShowToast("导出 M3U 失败"); }
+    }
+
+    private void RescanLocalLibrary()
+    {
+        var tracks = _localMusic.BuildTrackList();
+        _allTracksInView = tracks.ToList();
+        _currentTracks = tracks.ToList();
+        _viewHeroCover = tracks.FirstOrDefault()?.CoverUrl;
+        _viewSubtitle = $"{tracks.Count} 首本地歌曲" + (tracks.Count > 0 ? $" · {Ui.FormatTotalDuration(tracks)}" : string.Empty);
+        _filterText = string.Empty;
+        UpdateTopBar();
+        RenderLocalView();
+        ShowToast($"已重新扫描本地曲库，共 {tracks.Count} 首", 1.8);
+    }
+
     private void RefreshLocalTracksAfterChange(string toast)
     {
         ShowToast(toast);
@@ -1159,8 +1213,17 @@ public sealed partial class MainWindow
     private void RenderLocalView()
     {
         var t = AppTheme.Current;
+        var moreBtn = Ui.LabeledButton("更多操作", Icons.More, () => { }, height: 38);
+        moreBtn.Click += (_, _) =>
+        {
+            var menu = Ui.Flyout(
+                Ui.Menu("导入 M3U / M3U8 歌单", () => _ = PickLocalM3uAsync()),
+                Ui.Menu("导出当前列表为 M3U", () => _ = ExportLocalM3uAsync()),
+                Ui.Menu("重新扫描标签与歌词", RescanLocalLibrary));
+            menu.ShowAt(moreBtn);
+        };
         var header = BuildTrackHeader("本地音乐", "本地音乐", _viewSubtitle,
-            "仅导入未加密的开放音频格式（MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS / WMA）及同目录 .lrc 歌词；自动读取 MP3 / FLAC 标签与内嵌封面，不解密任何加密格式。",
+            "支持 MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS / WMA；读取 MP3 / FLAC 标签、内嵌封面与内嵌歌词（USLT / LYRICS），优先使用同目录 .lrc；支持 M3U 歌单导入导出。",
             _viewHeroCover,
             new Control[]
             {
@@ -1168,8 +1231,9 @@ public sealed partial class MainWindow
                 Ui.LabeledButton("随机播放", Icons.Shuffle, () => _ = PlayShuffleCurrentAsync(), height: 38),
                 Ui.LabeledButton("添加文件", Icons.Add, () => _ = PickLocalFilesAsync(), height: 38),
                 Ui.LabeledButton("添加文件夹", Icons.FolderMusic, () => _ = PickLocalFolderAsync(), height: 38),
+                moreBtn,
             }, Icons.FolderMusic);
-        RenderTrackPageCore(header, _allTracksInView, "还没有本地歌曲，点击「添加文件」或「添加文件夹」导入你的音乐");
+        RenderTrackPageCore(header, _allTracksInView, "还没有本地歌曲，点击「添加文件」「添加文件夹」或通过「更多操作」导入 M3U 歌单");
     }
 
     private void RenderSearchView()

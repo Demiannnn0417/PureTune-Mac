@@ -132,16 +132,84 @@ public sealed class LocalMusicService
             return [];
         try
         {
+            string raw = string.Empty;
             string lrcPath = Path.ChangeExtension(audioPath, ".lrc");
-            if (!File.Exists(lrcPath))
+            if (File.Exists(lrcPath))
+                raw = File.ReadAllText(lrcPath, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                // Fallback to embedded lyrics (ID3 USLT/ULT or FLAC/Vorbis LYRICS tag).
+                raw = LocalMusicMetadataReader.TryRead(audioPath)?.Lyrics ?? string.Empty;
+            }
+            if (string.IsNullOrWhiteSpace(raw))
                 return [];
-            string raw = File.ReadAllText(lrcPath, Encoding.UTF8);
-            return LrcParser.Parse(raw);
+            var parsed = LrcParser.Parse(raw);
+            if (parsed.Count > 0) return parsed;
+            // Plain unsynchronized lyrics: synthesize evenly paced lines so the lyrics page still works.
+            var lines = new List<LyricLine>();
+            var rawLines = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(l => l.Length > 0 && l != "//" && l != "/").Take(400).ToList();
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                lines.Add(new LyricLine
+                {
+                    Time = TimeSpan.FromSeconds(i * 4.0),
+                    Duration = TimeSpan.FromSeconds(4.0),
+                    Text = rawLines[i],
+                    Words = []
+                });
+            }
+            return lines;
         }
         catch
         {
             return [];
         }
+    }
+
+    /// <summary>Imports an .m3u / .m3u8 playlist (absolute or playlist-relative audio paths).</summary>
+    public (int Added, int SkippedUnsupported) ImportM3u(string playlistPath)
+    {
+        if (string.IsNullOrWhiteSpace(playlistPath) || !File.Exists(playlistPath)) return (0, 0);
+        try
+        {
+            string baseDir = Path.GetDirectoryName(Path.GetFullPath(playlistPath)) ?? string.Empty;
+            var paths = new List<string>();
+            foreach (var rawLine in File.ReadAllLines(playlistPath, Encoding.UTF8))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith('#')) continue;
+                if (line.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+                    line = Uri.UnescapeDataString(new Uri(line).LocalPath);
+                else if (!Path.IsPathRooted(line))
+                    line = Path.Combine(baseDir, line.Replace('/', Path.DirectorySeparatorChar));
+                paths.Add(line);
+            }
+            return AddFiles(paths);
+        }
+        catch { return (0, 0); }
+    }
+
+    /// <summary>Exports local tracks as a UTF-8 .m3u8 playlist. Returns the number of tracks written.</summary>
+    public static int ExportM3u(string playlistPath, IEnumerable<TrackItem> tracks)
+    {
+        if (string.IsNullOrWhiteSpace(playlistPath)) return 0;
+        try
+        {
+            var local = tracks.Where(t => t.Source == MusicSource.Local && !string.IsNullOrWhiteSpace(t.ExternalId)).ToList();
+            var sb = new StringBuilder();
+            sb.AppendLine("#EXTM3U");
+            foreach (var t in local)
+            {
+                int secs = Math.Max(0, (int)Math.Round(t.DurationMs / 1000.0));
+                string artist = string.IsNullOrWhiteSpace(t.Artists) ? "未知歌手" : t.Artists;
+                sb.AppendLine($"#EXTINF:{secs},{artist} - {t.Name}");
+                sb.AppendLine(t.ExternalId);
+            }
+            File.WriteAllText(playlistPath, sb.ToString(), new UTF8Encoding(false));
+            return local.Count;
+        }
+        catch { return 0; }
     }
 
     private static TrackItem CreateTrackItem(string path, int index)

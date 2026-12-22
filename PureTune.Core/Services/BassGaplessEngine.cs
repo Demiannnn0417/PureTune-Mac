@@ -2,6 +2,7 @@ using System.IO;
 using CloudLitePlayer.Models;
 using ManagedBass;
 using ManagedBass.Mix;
+using ManagedBass.DirectX8;
 
 namespace CloudLitePlayer.Services;
 
@@ -26,6 +27,9 @@ public sealed class BassGaplessEngine : IDisposable
     private bool _initialized;
     private int _flacPlugin;
     private int _mixer;
+    private DXParamEQ? _equalizer;
+    private readonly float[] _eqGains = new float[EqualizerPresets.BandCount];
+    private bool _eqActive;
     private int _activeDeviceIndex = -1;
     private string _preferredDeviceName = string.Empty;
 
@@ -239,6 +243,9 @@ public sealed class BassGaplessEngine : IDisposable
             }
 
             _initialized = true;
+            _equalizer?.Dispose();
+            _equalizer = null;
+            ApplyEqualizerLocked();
             DiagnosticLogger.Info("BASS", $"Engine initialized | BASS={Bass.Version} | Mixer={_mixer}");
             return true;
         }
@@ -246,6 +253,44 @@ public sealed class BassGaplessEngine : IDisposable
         {
             DiagnosticLogger.Error("BASS", "EnsureInitialized exception", ex);
             return false;
+        }
+    }
+
+    public void SetEqualizer(float[]? gains)
+    {
+        lock (_lock)
+        {
+            for (int i = 0; i < _eqGains.Length; i++)
+                _eqGains[i] = gains != null && i < gains.Length ? Math.Clamp(gains[i], EqualizerPresets.MinGain, EqualizerPresets.MaxGain) : 0f;
+            _eqActive = !EqualizerPresets.IsFlat(_eqGains);
+            if (_initialized && _mixer != 0) ApplyEqualizerLocked();
+        }
+    }
+
+    private void ApplyEqualizerLocked()
+    {
+        if (!_initialized || _mixer == 0) return;
+        try
+        {
+            if (!_eqActive)
+            {
+                _equalizer?.Dispose();
+                _equalizer = null;
+                return;
+            }
+            if (_equalizer == null)
+            {
+                var eq = new DXParamEQ(_mixer, 0);
+                for (int i = 0; i < EqualizerPresets.BandCount; i++)
+                    eq.AddBand(EqualizerPresets.BandCenters[i]);
+                _equalizer = eq;
+            }
+            for (int i = 0; i < EqualizerPresets.BandCount; i++)
+                _equalizer.UpdateBand(i, _eqGains[i]);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Warn("BASS", $"Equalizer apply failed: {ex.Message}");
         }
     }
 
@@ -927,6 +972,7 @@ public sealed class BassGaplessEngine : IDisposable
             if (_disposed) return;
             _disposed = true;
             _isPlaying = false;
+            if (_equalizer != null) { try { _equalizer.Dispose(); } catch { } _equalizer = null; }
             if (_currentHandle != 0) { try { Bass.StreamFree(_currentHandle); } catch { } _currentHandle = 0; }
             if (_nextHandle != 0) { try { Bass.StreamFree(_nextHandle); } catch { } _nextHandle = 0; }
             if (_mixer != 0) { try { Bass.StreamFree(_mixer); } catch { } _mixer = 0; }

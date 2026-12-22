@@ -780,6 +780,41 @@ public sealed partial class MainWindow
         }
         stack.Children.Add(grid);
 
+        stack.Children.Add(SettingsSection("强调色"));
+        stack.Children.Add(Ui.Muted("选择自定义强调色会覆盖当前主题的默认强调色（按钮、选中态、滑杆与图标同步变化）；选择「主题默认」恢复各主题自带配色。", 12, wrap: true, maxLines: 2));
+        var accentChips = new List<Control>();
+        void AddAccentChip(string? hex, string label)
+        {
+            string current = (_settings.CustomAccent ?? string.Empty).Trim();
+            bool active = string.IsNullOrEmpty(hex) ? current.Length == 0 : string.Equals(current, hex, StringComparison.OrdinalIgnoreCase);
+            Color swatch = string.IsNullOrEmpty(hex) ? t.Accent : AppTheme.C(hex);
+            var swatchDot = new Border
+            {
+                Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = Ui.B(swatch),
+                BorderBrush = Ui.B(t.Border), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center
+            };
+            var chipContent = Ui.Row(6, swatchDot, Ui.Text(label, 12, FontWeight.SemiBold, Ui.B(t.TextPrimary)));
+            var chip = Ui.Btn(chipContent, () =>
+            {
+                _settings.CustomAccent = hex ?? string.Empty;
+                SaveSettings();
+                ApplyThemeFromSettings();
+            }, "chip", bg: active ? Ui.B(t.AccentSoft) : Ui.B(t.Surface), radius: 14, padding: new Thickness(10, 0), height: 28);
+            chip.BorderBrush = Ui.B(active ? t.Accent : t.Border);
+            chip.BorderThickness = new Thickness(active ? 1.6 : 1);
+            accentChips.Add(chip);
+        }
+        AddAccentChip(null, "主题默认");
+        AddAccentChip("#FA2D48", "苹果红");
+        AddAccentChip("#FF7A45", "珊瑚橙");
+        AddAccentChip("#F5A623", "琥珀黄");
+        AddAccentChip("#2FD178", "薄荷绿");
+        AddAccentChip("#36BFFA", "天青蓝");
+        AddAccentChip("#5E5CE6", "靛蓝");
+        AddAccentChip("#AF52DE", "紫罗兰");
+        AddAccentChip("#FF4F9A", "玫红");
+        stack.Children.Add(ChipsWrap(accentChips.ToArray()));
+
         stack.Children.Add(SettingsSection("液态毛玻璃"));
         var glassNow = NormalizeGlassIntensity(_settings.GlassIntensity);
         stack.Children.Add(Ui.Muted("「强」档对底部悬浮播放栏实施实时封面/内容取景折射：边缘透镜放大、多抽头磨砂、液态波纹、色散描边与玻璃高光（由 Skia 图像滤镜分层渲染）。", 12, wrap: true, maxLines: 3));
@@ -877,6 +912,56 @@ public sealed partial class MainWindow
             ChoiceChip("0.4 秒", _settings.PauseFadeMs == 400, () => SetPauseFade(400)),
             ChoiceChip("0.65 秒", _settings.PauseFadeMs == 650, () => SetPauseFade(650)),
             ChoiceChip("1.0 秒", _settings.PauseFadeMs == 1000, () => SetPauseFade(1000))));
+
+        stack.Children.Add(SettingsSection("均衡器（7 段）"));
+        stack.Children.Add(Ui.Muted("基于 BASS DX8 ParamEQ 的 7 段图形均衡器，实时作用于输出混音链；拖动任意滑块会自动切换为「自定义」。", 12, wrap: true, maxLines: 2));
+        var eqGains = EqualizerPresets.GetGains(_settings.EqualizerPreset, _settings.EqualizerGains);
+        string eqPreset = _settings.EqualizerPreset ?? "Off";
+        var eqChips = new List<Control>();
+        foreach (var preset in EqualizerPresets.All)
+        {
+            var pKey = preset.Key;
+            eqChips.Add(ChoiceChip(preset.Name, string.Equals(eqPreset, pKey, StringComparison.OrdinalIgnoreCase), () =>
+            {
+                var gains = EqualizerPresets.GetGains(pKey, _settings.EqualizerGains);
+                _settings.EqualizerPreset = pKey;
+                _settings.EqualizerGains = gains.Select(g => (double)g).ToArray();
+                _player.SetEqualizer(gains);
+                SaveSettings();
+                ShowToast(pKey == "Off" ? "已关闭均衡器" : $"均衡器：{EqualizerPresets.DisplayName(pKey)}", 1.4);
+                RenderSettingsDialog();
+            }));
+        }
+        stack.Children.Add(ChipsWrap(eqChips.ToArray()));
+        var eqBands = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2, Margin = new Thickness(0, 2, 0, 4) };
+        for (int band = 0; band < EqualizerPresets.BandCount; band++)
+        {
+            int idx = band;
+            var bandLabel = Ui.Text(EqualizerPresets.BandLabels[idx], 12, FontWeight.Medium, Ui.B(t.TextSecondary));
+            bandLabel.Width = 54;
+            var gainLabel = Ui.Text(FormatEqGain(eqGains[idx]), 12, FontWeight.SemiBold, Ui.B(t.Accent));
+            gainLabel.Width = 54;
+            gainLabel.TextAlignment = TextAlignment.Right;
+            var slider = Ui.ModernSlider(EqualizerPresets.MinGain, EqualizerPresets.MaxGain, eqGains[idx], v =>
+            {
+                var next = EqualizerPresets.GetGains(_settings.EqualizerPreset, _settings.EqualizerGains);
+                next[idx] = (float)Math.Round(v * 2) / 2f;
+                _settings.EqualizerPreset = "Custom";
+                _settings.EqualizerGains = next.Select(g => (double)g).ToArray();
+                _player.SetEqualizer(next);
+                gainLabel.Text = FormatEqGain(next[idx]);
+                SaveSettings();
+            }, 260);
+            slider.PointerReleased += (_, _) =>
+            {
+                if (string.Equals(_settings.EqualizerPreset, "Custom", StringComparison.OrdinalIgnoreCase))
+                    RenderSettingsDialog();
+            };
+            var row = Ui.Row(10, bandLabel, slider, gainLabel);
+            row.Margin = new Thickness(0, 0, 0, 2);
+            eqBands.Children.Add(row);
+        }
+        stack.Children.Add(eqBands);
 
         stack.Children.Add(SettingsSection("音频输出设备"));
         var deviceWrap = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6 };
@@ -980,6 +1065,9 @@ public sealed partial class MainWindow
         return stack;
     }
 
+    private static string FormatEqGain(float gain) =>
+        Math.Abs(gain) < 0.05f ? "0 dB" : $"{(gain > 0 ? "+" : string.Empty)}{gain:0.#} dB";
+
     private void SetPauseFade(int ms)
     {
         _settings.PauseFadeMs = ms;
@@ -1044,6 +1132,40 @@ public sealed partial class MainWindow
             OffsetBtn("重置", -_settings.LyricsOffsetMs, _settings.LyricsOffsetMs != 0));
         stack.Children.Add(Ui.SettingRow("歌词时间偏移", "歌词比音乐慢时选择「提前」，歌词比音乐快时选择「延后」；也可用快捷键 [ / ] 每次微调 0.5 秒。", offsetControls));
         stack.Children.Add(SettingsSection("沉浸歌词页"));
+        var fontScaleValue = Ui.Text($"{Math.Clamp(_settings.LyricsFontScale <= 0 ? 1.0 : _settings.LyricsFontScale, 0.85, 1.30) * 100:0}%", 12.5, FontWeight.SemiBold, Ui.B(t.Accent));
+        fontScaleValue.Width = 48;
+        fontScaleValue.TextAlignment = TextAlignment.Right;
+        var fontScaleSlider = Ui.ModernSlider(0.85, 1.30, Math.Clamp(_settings.LyricsFontScale <= 0 ? 1.0 : _settings.LyricsFontScale, 0.85, 1.30), v =>
+        {
+            _settings.LyricsFontScale = Math.Round(v, 2);
+            fontScaleValue.Text = $"{_settings.LyricsFontScale * 100:0}%";
+            SaveSettings();
+            if (_isLyricsOpen) RefreshLyricsDisplay();
+        }, 200);
+        stack.Children.Add(Ui.SettingRow("歌词字号缩放", "调整沉浸歌词页的歌词、译文与音译字号（85% – 130%）。", Ui.Row(8, fontScaleSlider, fontScaleValue)));
+        stack.Children.Add(Ui.Separator(2));
+        string bgStyleNow = (_settings.LyricsBackgroundStyle ?? "Cinematic").Trim();
+        stack.Children.Add(Ui.SettingRow("歌词页背景风格", "流光封面跟随当前封面主色；柔和暗色降低光斑强度；极简纯黑使用近乎纯黑的静态背景。",
+            ChipsWrap(
+                ChoiceChip("流光封面", bgStyleNow.Equals("Cinematic", StringComparison.OrdinalIgnoreCase), () =>
+                {
+                    _settings.LyricsBackgroundStyle = "Cinematic"; SaveSettings();
+                    if (_isLyricsOpen) RenderImmersive();
+                    RenderSettingsDialog();
+                }),
+                ChoiceChip("柔和暗色", bgStyleNow.Equals("Soft", StringComparison.OrdinalIgnoreCase), () =>
+                {
+                    _settings.LyricsBackgroundStyle = "Soft"; SaveSettings();
+                    if (_isLyricsOpen) RenderImmersive();
+                    RenderSettingsDialog();
+                }),
+                ChoiceChip("极简纯黑", bgStyleNow.Equals("Black", StringComparison.OrdinalIgnoreCase), () =>
+                {
+                    _settings.LyricsBackgroundStyle = "Black"; SaveSettings();
+                    if (_isLyricsOpen) RenderImmersive();
+                    RenderSettingsDialog();
+                }))));
+        stack.Children.Add(Ui.Separator(2));
         stack.Children.Add(Ui.SettingRow("实时频谱可视化", "在歌词页底部显示由 BASS FFT 驱动的柔焦对称频谱与海浪律动。", Ui.ToggleSwitch(_settings.EnableLyricsVisualizer, v =>
         {
             _settings.EnableLyricsVisualizer = v; SaveSettings();
@@ -1096,6 +1218,20 @@ public sealed partial class MainWindow
             _settings.DesktopLyricsClickThrough = v; SaveSettings();
             _desktopLyrics?.SetClickThrough(v);
         })));
+        stack.Children.Add(Ui.Separator(2));
+        stack.Children.Add(Ui.SettingRow("锁定位置", "开启后禁止拖动桌面歌词窗口，避免误触移动；关闭后可在窗口顶部或面板任意位置拖动。", Ui.ToggleSwitch(_settings.DesktopLyricsPositionLocked, v =>
+        {
+            _settings.DesktopLyricsPositionLocked = v; SaveSettings();
+            _desktopLyrics?.ApplyStyleFromSettings();
+            RenderSettingsDialog();
+        })));
+        string dlColor = string.Equals(_settings.DesktopLyricsColorTheme, "Light", StringComparison.OrdinalIgnoreCase) ? "Light"
+            : string.Equals(_settings.DesktopLyricsColorTheme, "Theme", StringComparison.OrdinalIgnoreCase) ? "Theme" : "Dark";
+        stack.Children.Add(Ui.SettingRow("卡片配色", "暗夜使用半透明深色卡片；晨光使用浅色卡片与深色文字；跟随主题根据当前应用主题明暗自动切换。",
+            ChipsWrap(
+                ChoiceChip("暗夜", dlColor == "Dark", () => { _settings.DesktopLyricsColorTheme = "Dark"; SaveSettings(); _desktopLyrics?.ApplyStyleFromSettings(); RenderSettingsDialog(); }),
+                ChoiceChip("晨光", dlColor == "Light", () => { _settings.DesktopLyricsColorTheme = "Light"; SaveSettings(); _desktopLyrics?.ApplyStyleFromSettings(); RenderSettingsDialog(); }),
+                ChoiceChip("跟随主题", dlColor == "Theme", () => { _settings.DesktopLyricsColorTheme = "Theme"; SaveSettings(); _desktopLyrics?.ApplyStyleFromSettings(); RenderSettingsDialog(); }))));
         stack.Children.Add(SettingsSection("显示样式"));
         stack.Children.Add(ChipsWrap(
             ChoiceChip("多行沉浸", _settings.DesktopLyricsStyle != "Classic", () => { _settings.DesktopLyricsStyle = "Immersive"; SaveSettings(); _desktopLyrics?.ApplyStyleFromSettings(); RenderSettingsDialog(); }),

@@ -6,7 +6,7 @@ namespace CloudLitePlayer.Services;
 
 public class AppSettings
 {
-    public const string CurrentAppVersion = "1.7.0";
+    public const string CurrentAppVersion = "1.8.0";
 
     public string LastSeenVersion { get; set; } = string.Empty;
     // AppleMusic (默认 Apple Music 浅色), AppleMusicDark, Spotify, SpotifyLight, Dynamic, WarmSand
@@ -15,6 +15,8 @@ public class AppSettings
     public bool ThemeFollowSystem { get; set; } = false;
     // 自动主题风格："AppleMusic"（浅色 Apple Music / 深色 Apple Music）或 "Spotify"（SpotifyLight / Spotify）
     public string ThemeAutoFamily { get; set; } = "AppleMusic";
+    // 自定义强调色（"#RRGGBB"）；留空使用各主题自带强调色
+    public string CustomAccent { get; set; } = string.Empty;
     // 搜索历史（最近搜索关键词，最多保留 12 条）
     public List<string> SearchHistory { get; set; } = new();
     // 全局液态毛玻璃画质档位："Off"（关 - 极速） / "Standard"（标准 - 默认） / "High"（强 - 实时液态折射）
@@ -34,6 +36,9 @@ public class AppSettings
     // 临时音频缓冲目录（留空则使用系统默认 %TEMP%\CloudLitePlayer；仅作临时缓冲，退出自动清理）
     public string CustomTempCacheDir { get; set; } = string.Empty;
     public int PauseFadeMs { get; set; } = 650;
+    // 7 段均衡器预设（Off / Pop / Rock / Classical / Jazz / Vocal / Bass / Custom）与自定义增益（dB）
+    public string EqualizerPreset { get; set; } = "Off";
+    public double[] EqualizerGains { get; set; } = new double[EqualizerPresets.BandCount];
     public bool EnableGlobalHotkeys { get; set; } = false;
     public string HotkeyPlayPause { get; set; } = "Cmd+Shift+Space";
     public string HotkeyNext { get; set; } = "Cmd+Shift+Right";
@@ -56,6 +61,9 @@ public class AppSettings
     public bool ShowLyricsRomaji { get; set; } = false;
     // 歌词时间偏移（毫秒）：正数让歌词提前，负数让歌词延后。
     public int LyricsOffsetMs { get; set; } = 0;
+    // 沉浸歌词页字号缩放（0.85 ~ 1.30）与背景风格（Cinematic / Soft / Black）
+    public double LyricsFontScale { get; set; } = 1.0;
+    public string LyricsBackgroundStyle { get; set; } = "Cinematic";
 
     // 桌面顶层歌词设置（特调版默认最小化自动开启；标准版默认关闭）
     public bool? DesktopLyricsOnMinimize { get; set; }
@@ -65,6 +73,9 @@ public class AppSettings
     public bool DesktopLyricsTopmost { get; set; } = true;
     // "Immersive"（歌词页滚动多行模式）或 "Classic"（传统单行模式）
     public string DesktopLyricsStyle { get; set; } = "Immersive";
+    // 桌面歌词配色："Dark"（暗夜卡片）/ "Light"（晨光卡片）/ "Theme"（跟随当前应用主题明暗）
+    public string DesktopLyricsColorTheme { get; set; } = "Dark";
+    public bool DesktopLyricsPositionLocked { get; set; } = false;
     public double DesktopLyricsFontSize { get; set; } = 26.0;
     public double DesktopLyricsImmersiveFontSize { get; set; } = 22.0;
     public double DesktopLyricsOpacity { get; set; } = 0.92;
@@ -79,6 +90,8 @@ public class AppSettings
     public double WindowHeight { get; set; } = 800;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
+    public double? MiniPlayerLeft { get; set; }
+    public double? MiniPlayerTop { get; set; }
 
     // 其余字段均为值类型或字符串。后台序列化只读快照，不访问 UI 线程正在修改的对象。
     internal AppSettings Snapshot()

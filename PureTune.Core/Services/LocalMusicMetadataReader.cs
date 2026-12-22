@@ -12,6 +12,7 @@ internal sealed class LocalMusicMetadata
     public byte[]? Picture { get; set; }
     public bool FrontCover { get; set; }
     public long DurationMs { get; set; }
+    public string Lyrics { get; set; } = string.Empty;
 }
 
 internal static class LocalMusicMetadataReader
@@ -142,6 +143,9 @@ internal static class LocalMusicMetadataReader
             else if (key.Equals("ARTIST", StringComparison.OrdinalIgnoreCase) && result.Artist.Length < 4096)
                 result.Artist = string.IsNullOrEmpty(result.Artist) ? value : result.Artist + " / " + value;
             else if (key.Equals("ALBUM", StringComparison.OrdinalIgnoreCase)) result.Album = value;
+            else if ((key.Equals("LYRICS", StringComparison.OrdinalIgnoreCase) || key.Equals("UNSYNCEDLYRICS", StringComparison.OrdinalIgnoreCase)) &&
+                     !string.IsNullOrWhiteSpace(value) && result.Lyrics.Length < 20000)
+                result.Lyrics = value;
         }
     }
 
@@ -187,9 +191,44 @@ internal static class LocalMusicMetadataReader
             }
             if (!encoded && !result.FrontCover && id is "APIC" or "PIC")
                 ReadId3Picture(tag.AsSpan(offset, length), id == "PIC", result);
+            if (id is "USLT" or "ULT" && result.Lyrics.Length == 0)
+                result.Lyrics = ReadId3Lyrics(tag.AsSpan(offset, length));
             offset += length;
         }
         return result;
+    }
+
+    private static string ReadId3Lyrics(ReadOnlySpan<byte> frame)
+    {
+        if (frame.Length < 5) return string.Empty;
+        byte encoding = frame[0];
+        var text = frame[4..]; // skip encoding + 3-byte language code
+        if (encoding is 1 or 2)
+        {
+            for (int i = 0; i + 1 < text.Length; i += 2)
+            {
+                if (text[i] == 0 && text[i + 1] == 0)
+                {
+                    text = text[(i + 2)..];
+                    break;
+                }
+            }
+            string value = encoding == 2
+                ? Encoding.BigEndianUnicode.GetString(text)
+                : text.Length >= 2 && text[0] == 0xfe && text[1] == 0xff ? Encoding.BigEndianUnicode.GetString(text[2..])
+                : text.Length >= 2 && text[0] == 0xff && text[1] == 0xfe ? Encoding.Unicode.GetString(text[2..])
+                : Encoding.Unicode.GetString(text);
+            return value.Trim('\0', '\ufeff', ' ').Replace("\0", string.Empty, StringComparison.Ordinal);
+        }
+        int terminator = text.IndexOf((byte)0);
+        if (terminator >= 0) text = text[(terminator + 1)..];
+        string decoded = encoding switch
+        {
+            0 => Encoding.Latin1.GetString(text),
+            3 => Encoding.UTF8.GetString(text),
+            _ => string.Empty
+        };
+        return decoded.Trim('\0', '\ufeff', ' ');
     }
 
     private static string ReadId3Text(ReadOnlySpan<byte> bytes)

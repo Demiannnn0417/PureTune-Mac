@@ -108,6 +108,7 @@ public sealed partial class MainWindow
             UpdateNowPlaying();
             RefreshDesktopLyrics();
             UpdateImmersivePlayState();
+            RefreshMiniPlayer();
             SyncExclusiveOutputToPlayback();
         });
         _player.PositionUpdated += (pos, dur) => RunOnUi(() => OnPlayerPositionUpdated(pos, dur));
@@ -152,6 +153,7 @@ public sealed partial class MainWindow
         _scrobbleSent = false;
         SaveLastPlaybackState();
         PlaybackStateChanged?.Invoke();
+        RefreshMiniPlayer();
     }
 
     private void OnPlayerTrackChanged(TrackItem track)
@@ -167,6 +169,7 @@ public sealed partial class MainWindow
         SaveLastPlaybackState();
         UpdateNowPlaying();
         RefreshDesktopLyrics();
+        RefreshMiniPlayer();
         if (_isLyricsOpen)
         {
             _activeLyric = -1;
@@ -204,6 +207,7 @@ public sealed partial class MainWindow
             _playerGlass.SetTime(_glassTime);
         }
         UpdateNowPlayingThrottled(posSec, durSec);
+        RefreshMiniPlayer();
 
         if (DateTime.UtcNow - _lastPositionSave > TimeSpan.FromSeconds(5))
         {
@@ -919,6 +923,7 @@ public sealed partial class MainWindow
         _activeLyric = idx;
         if (_isLyricsOpen) UpdateLyricsHighlight(pos);
         RefreshDesktopLyrics();
+        RefreshMiniPlayer();
     }
 
     public LyricLine? CurrentLyric => _activeLyric >= 0 && _activeLyric < _lyrics.Count ? _lyrics[_activeLyric] : null;
@@ -1027,6 +1032,7 @@ public sealed partial class MainWindow
             SaveLastPlaybackState();
             AppSettingsService.Save(_settings);
             _desktopLyrics?.ForceClose();
+            _miniPlayer?.ForceClose();
             ReleaseExclusiveAudio();
             _updateDownloadCts?.Cancel();
             _updateDownloadCts?.Dispose();
@@ -1073,7 +1079,12 @@ public sealed partial class MainWindow
             return;
         }
         bool command = e.KeyModifiers == KeyModifiers.Meta || e.KeyModifiers == KeyModifiers.Control;
-        if (e.Key == Key.Space)
+        if (e.Key == Key.M && (e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift) || e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift)))
+        {
+            ToggleMiniPlayer();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Space)
         {
             _ = TogglePlayPauseAsync();
             e.Handled = true;

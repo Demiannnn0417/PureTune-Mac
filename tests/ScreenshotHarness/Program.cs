@@ -53,6 +53,7 @@ public static class Program
                     else if (mode == "improvements") await RunImprovements(window, outDir);
                     else if (mode == "mainstream") await RunMainstream(window, outDir);
                     else if (mode == "audit") await RunAudit(window, outDir);
+                    else if (mode == "extras") await RunExtras(window, outDir);
                 }
                 catch (Exception ex) { Log("EX capture " + ex); }
                 cts.Cancel();
@@ -559,6 +560,109 @@ public static class Program
         Call(window, "CancelSleepTimer");
         await Task.Delay(150);
         Log($"sleep cancelled: indicatorVisible={ind?.IsVisible} status='{Call(window, "SleepTimerStatusText")}'");
+    }
+
+    static async Task RunExtras(MainWindow window, string outDir)
+    {
+        await Task.Delay(600);
+        var settings = Field<AppSettings>(window, "_settings");
+        var player = Field<AudioPlayerService>(window, "_player");
+        // --- equalizer settings UI + application ---
+        window.DebugShowSettings("playback");
+        await Task.Delay(350);
+        Capture(window, outDir, "extras-playback-top");
+        // Scroll settings content to the equalizer section
+        var dialogHost = Field<Grid>(window, "_dialogHost");
+        var sv = FindAllScrollViewers(dialogHost).OrderByDescending(x => x.Bounds.Height).FirstOrDefault();
+        if (sv != null) { sv.Offset = new Vector(0, 430); await Task.Delay(250); Capture(window, outDir, "extras-equalizer"); }
+        window.DebugCloseDialog();
+        player.SetEqualizer(EqualizerPresets.GetGains("Rock"));
+        settings.EqualizerPreset = "Rock";
+        settings.EqualizerGains = EqualizerPresets.GetGains("Rock").Select(g => (double)g).ToArray();
+        Call(window, "SaveSettings", true);
+        Log($"equalizer: preset={settings.EqualizerPreset} gains={string.Join(",", EqualizerPresets.GetGains(settings.EqualizerPreset, settings.EqualizerGains))}");
+        player.SetEqualizer(EqualizerPresets.GetGains("Off"));
+        settings.EqualizerPreset = "Off";
+        Call(window, "SaveSettings", true);
+        // --- lyrics personalization ---
+        window.DebugLoadFakeTrack(true);
+        settings.LyricsFontScale = 1.25;
+        settings.LyricsBackgroundStyle = "Black";
+        Call(window, "RenderImmersive");
+        await Task.Delay(400);
+        Capture(window, outDir, "extras-lyrics-black-large");
+        settings.LyricsFontScale = 1.0;
+        settings.LyricsBackgroundStyle = "Soft";
+        Call(window, "RenderImmersive");
+        await Task.Delay(400);
+        Capture(window, outDir, "extras-lyrics-soft");
+        settings.LyricsBackgroundStyle = "Cinematic";
+        Call(window, "RenderImmersive");
+        Call(window, "CloseLyricsView");
+        await Task.Delay(320);
+        // --- desktop lyrics light card + lock ---
+        settings.DesktopLyricsColorTheme = "Light";
+        settings.DesktopLyricsPositionLocked = true;
+        settings.ShowLyricsTranslation = true;
+        settings.ShowLyricsRomaji = false;
+        var lrc = LrcParser.Parse("[00:01.00]Hello world\n[00:04.00]Second line", "[00:01.00]你好世界\n[00:04.00]第二行");
+        typeof(MainWindow).GetField("_lyrics", Flags)!.SetValue(window, lrc);
+        typeof(MainWindow).GetField("_activeLyric", Flags)!.SetValue(window, 0);
+        window.DebugShowDesktopLyrics();
+        await Task.Delay(700);
+        var dl = Field<Window>(window, "_desktopLyrics");
+        Call(dl, "ApplyStyleFromSettings");
+        Call(dl, "UpdateContent");
+        await Task.Delay(250);
+        Capture(dl, outDir, "extras-desktop-light");
+        settings.DesktopLyricsColorTheme = "Theme";
+        Call(dl, "ApplyStyleFromSettings");
+        await Task.Delay(250);
+        Capture(dl, outDir, "extras-desktop-theme");
+        settings.DesktopLyricsColorTheme = "Dark";
+        settings.DesktopLyricsPositionLocked = false;
+        Call(dl, "ApplyStyleFromSettings");
+        // --- mini player ---
+        window.DebugShowMiniPlayer();
+        await Task.Delay(700);
+        var mini = Field<Window?>(window, "_miniPlayer");
+        Log($"mini player: visible={mini?.IsVisible} size={mini?.Bounds.Width:0}x{mini?.Bounds.Height:0}");
+        Capture(mini!, outDir, "extras-mini-player");
+        window.MiniNext();
+        await Task.Delay(250);
+        Capture(mini!, outDir, "extras-mini-player-2");
+        // theme change should refresh mini player
+        window.DebugSetTheme("Spotify");
+        await Task.Delay(450);
+        Capture(mini!, outDir, "extras-mini-player-spotify");
+        window.HideMiniPlayer();
+        // --- custom accent ---
+        settings.CustomAccent = "#FF7A45";
+        Call(window, "ApplyThemeFromSettings");
+        await Task.Delay(350);
+        Log($"custom accent: current={AppTheme.Current.Accent} key={AppTheme.Current.Key}");
+        Capture(window, outDir, "extras-custom-accent");
+        window.DebugShowSettings("appearance");
+        await Task.Delay(350);
+        Capture(window, outDir, "extras-appearance-accent");
+        window.DebugCloseDialog();
+        settings.CustomAccent = string.Empty;
+        Call(window, "ApplyThemeFromSettings");
+    }
+
+    static List<ScrollViewer> FindAllScrollViewers(Control root)
+    {
+        var list = new List<ScrollViewer>();
+        void Walk(Control c)
+        {
+            if (c is ScrollViewer s) list.Add(s);
+            if (c is Panel p) { foreach (var child in p.Children) Walk(child); }
+            else if (c is Decorator d && d.Child is Control dc) Walk(dc);
+            else if (c is ContentControl cc && cc.Content is Control c2) Walk(c2);
+            else if (c is Border b && b.Child != null) Walk(b.Child);
+        }
+        Walk(root);
+        return list;
     }
 
     static async Task RunResize(MainWindow window, string outDir)

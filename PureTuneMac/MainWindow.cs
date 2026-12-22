@@ -161,7 +161,7 @@ public sealed partial class MainWindow : Window
     // Test/diagnostic hooks used by the headless screenshot harness.
     internal void DebugShowSettings(string tab) { OpenSettings(); _settingsTab = tab; RenderSettingsDialog(); }
     internal void DebugSetGlass(string intensity) { _settings.GlassIntensity = intensity; _settings.GlassQualityUserCustomized = true; SaveSettings(); RebuildUi(); }
-    internal void DebugSetTheme(string key, AmbientPalette? palette = null) { _settings.ThemeFollowSystem = false; _settings.ThemePreset = key; SaveSettings(); AppTheme.Apply(key, palette ?? AppTheme.Palette); RebuildUi(); }
+    internal void DebugSetTheme(string key, AmbientPalette? palette = null) { _settings.ThemeFollowSystem = false; _settings.ThemePreset = key; SaveSettings(); AppTheme.Apply(key, palette ?? AppTheme.Palette, _settings.CustomAccent); RebuildUi(); RefreshMiniPlayer(); }
     internal void DebugSetFollowSystem(bool follow, string family = "AppleMusic") { _settings.ThemeFollowSystem = follow; _settings.ThemeAutoFamily = AppTheme.NormalizeAutoFamily(family); SaveSettings(); ApplyThemeFromSettings(); }
     internal string DebugEffectiveThemeKey() => EffectiveThemeKey();
 
@@ -178,8 +178,10 @@ public sealed partial class MainWindow : Window
 
     internal void ApplyThemeFromSettings()
     {
-        AppTheme.Apply(EffectiveThemeKey(), AppTheme.Palette);
+        AppTheme.Apply(EffectiveThemeKey(), AppTheme.Palette, _settings.CustomAccent);
         RebuildUi();
+        _desktopLyrics?.ApplyStyleFromSettings();
+        RefreshMiniPlayer();
     }
     internal void DebugInvoke(string method) => GetType().GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)?.Invoke(this, null);
     internal void DebugShowLogin(MusicSource source) => ShowLoginOverlay(source);
@@ -227,7 +229,7 @@ public sealed partial class MainWindow : Window
         _settings.ThemeAutoFamily = AppTheme.NormalizeAutoFamily(_settings.ThemeAutoFamily);
         _isSidebarCollapsed = _settings.IsSidebarCollapsed;
         _activeSource = ResolveInitialSource(_settings);
-        AppTheme.Apply(EffectiveThemeKey());
+        AppTheme.Apply(EffectiveThemeKey(), null, _settings.CustomAccent);
         _currentActualQuality = GetPreferredQuality(_activeSource);
 
         Title = "PureTune Mac";
@@ -288,6 +290,7 @@ public sealed partial class MainWindow : Window
         _player.PauseFadeMs = _settings.PauseFadeMs;
         _player.Mode = (PlayMode)Math.Clamp(_settings.LastPlayMode, 0, 3);
         _player.SetPreferredOutputDevice(string.IsNullOrWhiteSpace(_settings.PreferredAudioDeviceName) ? null : _settings.PreferredAudioDeviceName);
+        _player.SetEqualizer(EqualizerPresets.GetGains(_settings.EqualizerPreset, _settings.EqualizerGains));
         AppSettingsService.SetActiveAudioTempCacheDir(_settings.CustomTempCacheDir);
     }
 

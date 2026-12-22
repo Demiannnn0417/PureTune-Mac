@@ -137,6 +137,19 @@ internal static class Program
         Check(track.Source == MusicSource.Local && track.ExternalId == wav, "local track keeps absolute path");
         Check(track.Artists == "Test Artist" && track.Name == "Demo Song", "filename artist/title inference works");
         Check(LocalMusicService.TryLoadLocalLyrics(wav).Count == 2, "sidecar .lrc lyrics load for local tracks");
+        string mp3 = Path.Combine(dir, "Embedded Artist - Embedded Song.mp3");
+        WriteId3Mp3WithUslt(mp3, "Embedded Song", "Embedded Artist", "[00:01.00]embedded line one\n[00:02.00]embedded line two");
+        var embeddedLyrics = LocalMusicService.TryLoadLocalLyrics(mp3);
+        Check(embeddedLyrics.Count == 2 && embeddedLyrics[0].Text == "embedded line one", "embedded ID3 USLT lyrics load for local MP3");
+        string m3u = Path.Combine(dir, "list.m3u8");
+        File.WriteAllText(m3u, "#EXTM3U\n#EXTINF:2,Test Artist - Demo Song\n" + Path.GetFileName(wav) + "\n#EXTINF:2,Embedded\n" + Path.GetFileName(mp3) + "\n", Encoding.UTF8);
+        var m3uLibrary = new LocalMusicService();
+        var (m3uAdded, m3uSkipped) = m3uLibrary.ImportM3u(m3u);
+        Check(m3uAdded == 1 && m3uSkipped == 0 && m3uLibrary.Count == 2, "m3u8 playlist import resolves relative audio paths");
+        string exportPath = Path.Combine(dir, "export.m3u8");
+        int exported = LocalMusicService.ExportM3u(exportPath, m3uLibrary.BuildTrackList());
+        string exportedText = File.ReadAllText(exportPath);
+        Check(exported == 2 && exportedText.StartsWith("#EXTM3U") && exportedText.Contains("Embedded Song"), "m3u8 playlist export writes EXTINF and paths");
         library.RemoveFile(wav);
         Check(library.BuildTrackList().All(t => t.ExternalId != wav), "local track removal persists");
         _localDir = dir;
@@ -256,6 +269,8 @@ internal static class Program
     {
         string dir = _localDir; string wav = _wav;
         if (!File.Exists(wav)) WriteWav(wav, 2.0, 440);
+        string mainWav = Path.Combine(dir, "smoke-long.wav");
+        WriteWav(mainWav, 8.0, 440);
         var track = new TrackItem { Id = -42, Source = MusicSource.Local, ExternalId = wav, Name = "Demo Song", Artists = "Test Artist", DurationMs = 2000 };
         using var player = new AudioPlayerService { Volume = 0.5, PauseFadeMs = 0 };
         var started = new ManualResetEventSlim(false);
@@ -263,12 +278,18 @@ internal static class Program
         player.PositionUpdated += (pos, dur) => { positions++; if (pos.TotalMilliseconds > 200) started.Set(); };
         player.PlaybackError += msg => Console.WriteLine("  playback error: " + msg);
         player.SetQueueAndSelect(new[] { track }, track);
-        bool ok = await player.PlayUrlAsync(track, wav, isLocalFile: true);
+        bool ok = await player.PlayUrlAsync(track, mainWav, isLocalFile: true);
         Check(ok, "BASS engine opens a local WAV via libbass/libbassmix");
         for (int i = 0; i < 40 && !started.IsSet && player.Position.TotalMilliseconds < 200; i++) await Task.Delay(100);
         bool progressed = started.IsSet;
         Check(player.IsPlaying, "player reports playing after attach");
         Check(progressed || player.Position > TimeSpan.Zero, "playback position advances using CoreAudio output");
+        var rockEq = EqualizerPresets.GetGains("Rock");
+        Check(rockEq.Length == 7 && Math.Abs(rockEq[0] - 4f) < 0.01f && EqualizerPresets.IsFlat(EqualizerPresets.GetGains("Off")),
+            "equalizer presets expose 7 bands and flat off preset");
+        player.SetEqualizer(rockEq);
+        await Task.Delay(120);
+        Check(player.IsPlaying, "7-band equalizer preset applies without interrupting playback");
 
         // CoreAudio Hog Mode exclusive output smoke check (macOS native bridge).
         IntPtr msg = Marshal.AllocHGlobal(512);
@@ -293,7 +314,7 @@ internal static class Program
         // Releasing Hog Mode resets CoreAudio's shared stream, so BASS drops the old handle.
         // In the app, the next resume reconnects from the remembered position (RequestPlayTrack).
         await Task.Delay(150);
-        bool reattached = await player.PlayUrlAsync(track, wav, isLocalFile: true, startPosition: TimeSpan.FromSeconds(1.0));
+        bool reattached = await player.PlayUrlAsync(track, mainWav, isLocalFile: true, startPosition: TimeSpan.FromSeconds(1.0));
         Check(reattached && player.IsPlaying, "playback reattaches after Hog Mode release");
         player.TogglePlayPause();
         Check(!player.IsPlaying, "pause flips playback state");
@@ -326,6 +347,50 @@ internal static class Program
         }
 
         try { Directory.Delete(dir, true); } catch { }
+    }
+
+    private static void WriteId3Mp3WithUslt(string path, string title, string artist, string lyrics)
+    {
+        static byte[] TextFrame(string id, byte encoding, string text)
+        {
+            var body = new List<byte> { encoding };
+            body.AddRange(encoding == 3 ? Encoding.UTF8.GetBytes(text) : Encoding.Latin1.GetBytes(text));
+            var frame = new List<byte>();
+            frame.AddRange(Encoding.ASCII.GetBytes(id));
+            uint len = (uint)body.Count;
+            frame.Add((byte)(len >> 24)); frame.Add((byte)(len >> 16)); frame.Add((byte)(len >> 8)); frame.Add((byte)len);
+            frame.Add(0); frame.Add(0);
+            frame.AddRange(body);
+            return frame.ToArray();
+        }
+        static byte[] UsltFrame(string lyrics)
+        {
+            var body = new List<byte> { 3 };
+            body.AddRange(Encoding.ASCII.GetBytes("eng"));
+            body.Add(0); // empty descriptor terminator
+            body.AddRange(Encoding.UTF8.GetBytes(lyrics));
+            var frame = new List<byte>();
+            frame.AddRange(Encoding.ASCII.GetBytes("USLT"));
+            uint len = (uint)body.Count;
+            frame.Add((byte)(len >> 24)); frame.Add((byte)(len >> 16)); frame.Add((byte)(len >> 8)); frame.Add((byte)len);
+            frame.Add(0); frame.Add(0);
+            frame.AddRange(body);
+            return frame.ToArray();
+        }
+        var frames = new List<byte>();
+        frames.AddRange(TextFrame("TIT2", 3, title));
+        frames.AddRange(TextFrame("TPE1", 3, artist));
+        frames.AddRange(UsltFrame(lyrics));
+        int size = frames.Count;
+        var header = new byte[]
+        {
+            (byte)'I', (byte)'D', (byte)'3', 3, 0, 0,
+            (byte)((size >> 21) & 0x7f), (byte)((size >> 14) & 0x7f), (byte)((size >> 7) & 0x7f), (byte)(size & 0x7f)
+        };
+        using var fs = File.Create(path);
+        fs.Write(header, 0, header.Length);
+        fs.Write(frames.ToArray(), 0, frames.Count);
+        fs.Write(new byte[64], 0, 64);
     }
 
     private static void WriteWav(string path, double seconds, double frequency)

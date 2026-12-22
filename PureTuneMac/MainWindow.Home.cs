@@ -774,7 +774,7 @@ public sealed partial class MainWindow
     private void ApplyDynamicPalette(AmbientPalette palette, bool rebuild)
     {
         bool dynamicChanged = AppTheme.Current.Key == "Dynamic";
-        AppTheme.Apply(EffectiveThemeKey(), palette);
+        AppTheme.Apply(EffectiveThemeKey(), palette, _settings.CustomAccent);
         if (rebuild && dynamicChanged)
         {
             RebuildUi();
